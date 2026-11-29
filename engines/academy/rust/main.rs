@@ -140,7 +140,8 @@ async fn academy_rpc(
     // لا تسمح باستدعاء أي RPC عشوائي.
     let allowed = matches!(
     function.as_str(),
-    "complete_lesson"
+    "enroll_course"
+        | "complete_lesson"
         | "course_progress"
         | "finalize_course"
         | "verify_certificate"
