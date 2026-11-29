@@ -36,6 +36,72 @@ async fn health() -> Json<Value> {
     }))
 }
 
+
+.route(
+    "/v1/academy/mastery",
+    post(calculate_student_mastery),
+)
+
+async fn calculate_student_mastery(
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let scores = payload
+        .get("scores")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            error_response(
+                StatusCode::BAD_REQUEST,
+                "Scores array is required",
+            )
+        })?;
+
+    let mut valid_scores = Vec::new();
+
+    for score in scores {
+        let value = score.as_f64().ok_or_else(|| {
+            error_response(
+                StatusCode::BAD_REQUEST,
+                "Invalid score value",
+            )
+        })?;
+
+        if !(0.0..=100.0).contains(&value) {
+            return Err(error_response(
+                StatusCode::BAD_REQUEST,
+                "Scores must be between 0 and 100",
+            ));
+        }
+
+        valid_scores.push(value);
+    }
+
+    if valid_scores.is_empty() {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "At least one score is required",
+        ));
+    }
+
+    let (average, level) = calculate_mastery(&valid_scores);
+
+    let label = match level {
+        0 => "Needs improvement",
+        1 => "Beginner",
+        2 => "Intermediate",
+        3 => "Advanced",
+        _ => "Unknown",
+    };
+
+    Ok(Json(json!({
+        "average_score": average,
+        "mastery_level": level,
+        "mastery_label": label,
+        "total_scores": valid_scores.len()
+    })))
+}
+
+
 async fn authenticate(
     state: &AppState,
     headers: &HeaderMap,
