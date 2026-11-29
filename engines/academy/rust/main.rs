@@ -5,6 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use academy_rust::calculate_mastery;
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::{env, net::SocketAddr};
