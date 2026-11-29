@@ -139,11 +139,12 @@ async fn academy_rpc(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     // لا تسمح باستدعاء أي RPC عشوائي.
     let allowed = matches!(
-        function.as_str(),
-        "course_progress"
-            | "complete_lesson"
-            | "finalize_course"
-    );
+    function.as_str(),
+    "complete_lesson"
+        | "course_progress"
+        | "finalize_course"
+        | "verify_certificate"
+);
 
     if !allowed {
         return Err(error_response(
