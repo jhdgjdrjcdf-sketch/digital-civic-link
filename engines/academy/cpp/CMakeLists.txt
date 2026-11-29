@@ -24,3 +24,23 @@ set_target_properties(
     PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_executable(
+        assessment_test
+        tests/assessment_test.cpp
+    )
+
+    target_link_libraries(
+        assessment_test
+        PRIVATE
+        dcl_assessment
+    )
+
+    add_test(
+        NAME assessment_test
+        COMMAND assessment_test
+    )
+endif()
