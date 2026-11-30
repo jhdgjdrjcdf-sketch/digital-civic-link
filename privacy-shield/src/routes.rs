@@ -14,6 +14,7 @@ use crate::{
     security_admins,
     database_change_monitor,
     security_permissions,
+    security_anomalies,
     security_operations,
     state::AppState,
     verification_service,
@@ -115,6 +116,12 @@ pub fn create_router(state: AppState) -> Router {
 .route(
     "/api/v1/security/database-changes",
     get(database_change_monitor::list_changes),
+)
+
+// Security Anomaly Detection
+.route(
+    "/api/v1/security/anomalies",
+    get(security_anomalies::list_anomalies),
 )
 
         .with_state(state)
