@@ -154,7 +154,8 @@ pub fn create_router(state: AppState) -> Router {
 // Security Integration Bridge
 .route(
     "/api/v1/security/integration/events",
-    post(security_integration::receive_event),
+    get(security_integration::list_events)
+        .post(security_integration::receive_event),
 )
 
         .with_state(state)
