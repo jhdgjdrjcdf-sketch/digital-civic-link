@@ -18,6 +18,7 @@ type Props = {
   alerts: SecurityAlert[];
   audit: SecurityAuditRecord[];
   loading: boolean;
+  onAcknowledgeAlert: (id: string) => Promise<void>;
 };
 
 type Tab = "alerts" | "audit";
