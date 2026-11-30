@@ -1,16 +1,20 @@
 
 use anyhow::Result;
-use sqlx::PgPool;
 use aws_sdk_kms::Client as KmsClient;
 use jsonwebtoken::jwk::JwkSet;
-use std::time::{Duration, Instant};
+use sqlx::PgPool;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::RwLock;
-use std::sync::Arc;
 
-use crate::config::Config;
+use crate::{
+    config::Config,
+    rate_limit::RateLimiter,
+};
 
-pub type JwksCache =
-    Arc<RwLock<Option<(JwkSet, Instant)>>>;
+pub type JwksCache = Arc<RwLock<Option<(JwkSet, Instant)>>>;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,18 +23,17 @@ pub struct AppState {
     pub config: Config,
     pub http: reqwest::Client,
     pub jwks_cache: JwksCache,
+    pub rate_limiter: RateLimiter,
 }
 
 impl AppState {
     pub async fn new(config: &Config) -> Result<Self> {
-
-        let db = PgPool::connect(
-            &config.database_url
-        ).await?;
+        let db = PgPool::connect(&config.database_url).await?;
 
         let aws_config = aws_config::load_defaults(
-            aws_config::BehaviorVersion::latest()
-        ).await;
+            aws_config::BehaviorVersion::latest(),
+        )
+        .await;
 
         let kms = KmsClient::new(&aws_config);
 
@@ -39,9 +42,7 @@ impl AppState {
             .timeout(Duration::from_secs(5))
             .build()?;
 
-        let jwks_cache = Arc::new(
-            RwLock::new(None)
-        );
+        let jwks_cache = Arc::new(RwLock::new(None));
 
         Ok(Self {
             db,
@@ -49,6 +50,7 @@ impl AppState {
             config: config.clone(),
             http,
             jwks_cache,
+            rate_limiter: RateLimiter::default(),
         })
     }
 }
