@@ -14,23 +14,34 @@ use crate::{
     access_gateway,
     auth,
     error::AppError,
+    security_audit,
     state::AppState,
 };
 
+/// Authenticates the user, verifies administrator permissions,
+/// and applies a per-user request limit.
 async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<(), AppError> {
-
-    let user = auth::authenticate(
-        state,
-        headers,
-    ).await?;
+) -> Result<auth::AuthUser, AppError> {
+    let user = auth::authenticate(state, headers).await?;
 
     access_gateway::require_privacy_admin(
         state,
         &user,
-    ).await
+    )
+    .await?;
+
+    state
+        .rate_limiter
+        .check(
+            &format!("security-admin:{}", user.id),
+            60,
+            60,
+        )
+        .await?;
+
+    Ok(user)
 }
 
 #[derive(Debug, Serialize, FromRow)]
@@ -62,16 +73,16 @@ pub struct AcknowledgeResponse {
     pub event_id: Uuid,
 }
 
+/// Returns the security dashboard summary.
 pub async fn summary(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<SecuritySummary>, AppError> {
-
-    authorize(&state, &headers).await?;
+    let _user = authorize(&state, &headers).await?;
 
     let result = sqlx::query_as::<
         _,
-        (i64, i64, i64, i64)
+        (i64, i64, i64, i64),
     >(
         r#"
         SELECT
@@ -94,7 +105,7 @@ pub async fn summary(
             )::BIGINT
 
         FROM security_events
-        "#
+        "#,
     )
     .fetch_one(&state.db)
     .await
@@ -108,21 +119,22 @@ pub async fn summary(
     }))
 }
 
+/// Returns recent security events.
 pub async fn events(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
 ) -> Result<Json<Vec<SecurityEvent>>, AppError> {
+    let _user = authorize(&state, &headers).await?;
 
-    authorize(&state, &headers).await?;
-
-    let limit = query.limit
+    let limit = query
+        .limit
         .unwrap_or(50)
         .clamp(1, 100);
 
     let records = sqlx::query_as::<
         _,
-        SecurityEvent
+        SecurityEvent,
     >(
         r#"
         SELECT
@@ -135,7 +147,7 @@ pub async fn events(
         FROM security_events
         ORDER BY created_at DESC
         LIMIT $1
-        "#
+        "#,
     )
     .bind(limit)
     .fetch_all(&state.db)
@@ -145,13 +157,13 @@ pub async fn events(
     Ok(Json(records))
 }
 
+/// Marks a security event as acknowledged and records the admin action.
 pub async fn acknowledge(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(event_id): Path<Uuid>,
 ) -> Result<Json<AcknowledgeResponse>, AppError> {
-
-    authorize(&state, &headers).await?;
+    let user = authorize(&state, &headers).await?;
 
     let result = sqlx::query(
         r#"
@@ -161,7 +173,7 @@ pub async fn acknowledge(
             NOW()
         )
         WHERE id = $1
-        "#
+        "#,
     )
     .bind(event_id)
     .execute(&state.db)
@@ -171,6 +183,15 @@ pub async fn acknowledge(
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+
+    // Record who acknowledged this event.
+    security_audit::record(
+        &state,
+        user.id,
+        "security_event_acknowledged",
+        Some(event_id),
+    )
+    .await?;
 
     Ok(Json(AcknowledgeResponse {
         success: true,
