@@ -139,7 +139,11 @@ pub async fn events(
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
 ) -> Result<Json<Vec<SecurityEvent>>, AppError> {
-    let _user = authorize(&state, &headers).await?;
+    let _user = authorize(
+    &state,
+    &headers,
+    "security.events.view",
+).await?;
 
     let limit = query
         .limit
