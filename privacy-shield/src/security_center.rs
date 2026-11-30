@@ -20,18 +20,28 @@ use crate::{
 
 /// Authenticates the user, verifies administrator permissions,
 /// and applies a per-user request limit.
-async fn authorize(
+
+ async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
+    permission: &str,
 ) -> Result<auth::AuthUser, AppError> {
     let user = auth::authenticate(state, headers).await?;
 
-    access_gateway::require_privacy_admin(
+    crate::security_policy::require_permission(
         state,
         &user,
-    )
-    .await?;
+        permission,
+    ).await?;
 
+    state.rate_limiter.check(
+        &format!("security-admin:{}", user.id),
+        60,
+        60,
+    ).await?;
+
+    Ok(user)
+}
     state
         .rate_limiter
         .check(
