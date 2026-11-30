@@ -61,7 +61,15 @@ function AdminPage() {
         <EmptyState title="No access" description="Your account has no administration role. Ask a super administrator." />
       ) : (
         <div className="space-y-4 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-6 lg:space-y-0">
-          <AdminNavigation sections={allowed} showMembers={showMembers} active={current} onSelect={select} />
+      
+   <AdminNavigation
+  sections={allowed}
+  showMembers={showMembers}
+  showSecurity={roles.includes("super_admin")}
+  active={current}
+  onSelect={select}
+/>
+
           <div key={current} className="animate-in fade-in-0 min-w-0 duration-300">
             {section ? (
               <AdminSectionManager key={section.id} section={section} />
