@@ -1,6 +1,6 @@
 
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     Json,
 };
@@ -13,6 +13,7 @@ use crate::{
     access_gateway,
     auth,
     error::AppError,
+    security_audit,
     state::AppState,
 };
 
@@ -41,10 +42,17 @@ pub struct AuditRecord {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct AcknowledgeAlertResponse {
+    pub success: bool,
+    pub alert_id: Uuid,
+    pub acknowledged_at: DateTime<Utc>,
+}
+
 async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
-) -> Result<(), AppError> {
+) -> Result<auth::AuthUser, AppError> {
     let user = auth::authenticate(state, headers).await?;
 
     access_gateway::require_privacy_admin(state, &user).await?;
@@ -56,7 +64,9 @@ async fn authorize(
             60,
             60,
         )
-        .await
+        .await?;
+
+    Ok(user)
 }
 
 pub async fn alerts(
@@ -64,7 +74,7 @@ pub async fn alerts(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Vec<SecurityAlert>>, AppError> {
-    authorize(&state, &headers).await?;
+    let _user = authorize(&state, &headers).await?;
 
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
 
@@ -96,7 +106,7 @@ pub async fn audit(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Vec<AuditRecord>>, AppError> {
-    authorize(&state, &headers).await?;
+    let _user = authorize(&state, &headers).await?;
 
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
 
@@ -119,4 +129,57 @@ pub async fn audit(
     .map_err(|_| AppError::Internal)?;
 
     Ok(Json(rows))
+}
+
+/// Acknowledges an alert and records the administrator action.
+pub async fn acknowledge_alert(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(alert_id): Path<Uuid>,
+) -> Result<Json<AcknowledgeAlertResponse>, AppError> {
+    let user = authorize(&state, &headers).await?;
+
+    let acknowledged_at = sqlx::query_scalar::<_, DateTime<Utc>>(
+        r#"
+        UPDATE security_alerts
+        SET acknowledged_at = NOW()
+        WHERE id = $1
+          AND acknowledged_at IS NULL
+        RETURNING acknowledged_at
+        "#,
+    )
+    .bind(alert_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| AppError::Internal)?;
+
+    let Some(acknowledged_at) = acknowledged_at else {
+        let exists = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM security_alerts WHERE id = $1)",
+        )
+        .bind(alert_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| AppError::Internal)?;
+
+        if !exists {
+            return Err(AppError::NotFound);
+        }
+
+        return Err(AppError::InvalidRequest);
+    };
+
+    security_audit::record(
+        &state,
+        user.id,
+        "security_alert_acknowledged",
+        Some(alert_id),
+    )
+    .await?;
+
+    Ok(Json(AcknowledgeAlertResponse {
+        success: true,
+        alert_id,
+        acknowledged_at,
+    }))
 }
