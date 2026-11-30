@@ -14,6 +14,8 @@ mod retention_engine;
 mod incident_monitor;
 mod routes;
 mod security_engine;
+mod honeypot;
+mod security_center;
 
 use anyhow::Result;
 use std::net::SocketAddr;
