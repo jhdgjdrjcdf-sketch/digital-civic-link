@@ -21,6 +21,7 @@ mod security_audit;
 mod security_operations;
 mod security_event_logger;
 mod security_admins;
+mod security_permissions;
 
 use anyhow::Result;
 use std::net::SocketAddr;
