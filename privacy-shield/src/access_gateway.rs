@@ -2,6 +2,7 @@
 use crate::{
     auth::AuthUser,
     error::AppError,
+    security_event_logger,
     state::AppState,
 };
 
@@ -9,7 +10,9 @@ pub async fn require_privacy_admin(
     state: &AppState,
     user: &AuthUser,
 ) -> Result<(), AppError> {
+    // يجب أن يكون التحقق الثنائي مفعلاً.
     if user.aal.as_deref() != Some("aal2") {
+        security_event_logger::admin_access_denied(state).await;
         return Err(AppError::Forbidden);
     }
 
@@ -29,6 +32,7 @@ pub async fn require_privacy_admin(
     .map_err(|_| AppError::Internal)?;
 
     if !allowed {
+        security_event_logger::admin_access_denied(state).await;
         return Err(AppError::Forbidden);
     }
 
