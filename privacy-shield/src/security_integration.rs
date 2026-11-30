@@ -1,21 +1,20 @@
 
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::HeaderMap,
     Json,
 };
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
-use axum::extract::Query;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::FromRow;
-
-use crate::{auth, security_policy};
+use subtle::ConstantTimeEq;
+use uuid::Uuid;
 
 use crate::{
+    auth,
     error::AppError,
+    security_policy,
     state::AppState,
 };
 
@@ -82,6 +81,7 @@ pub struct IntegrationEvent {
     pub section: SecuritySection,
     pub action: SecurityAction,
     pub summary: String,
+    pub actor_id: Option<Uuid>,
 }
 
 pub async fn receive_event(
@@ -89,7 +89,6 @@ pub async fn receive_event(
     headers: HeaderMap,
     Json(event): Json<IntegrationEvent>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    // لا تقبل الطلبات إذا لم يتم إعداد المفتاح السري.
     let secret = std::env::var("SECURITY_INTEGRATION_KEY")
         .map_err(|_| AppError::Unavailable)?;
 
@@ -98,7 +97,6 @@ pub async fn receive_event(
         return Err(AppError::Unavailable);
     }
 
-    // التحقق من مفتاح الاتصال بين الخوادم.
     let provided = headers
         .get("x-dcl-integration-key")
         .and_then(|value| value.to_str().ok())
@@ -107,18 +105,19 @@ pub async fn receive_event(
     let expected_hash = Sha256::digest(secret.as_bytes());
     let provided_hash = Sha256::digest(provided.as_bytes());
 
-    if expected_hash[..].ct_eq(&provided_hash[..]).unwrap_u8() != 1 {
+    if expected_hash
+        .as_slice()
+        .ct_eq(provided_hash.as_slice())
+        .unwrap_u8() != 1
+    {
         return Err(AppError::Unauthorized);
     }
 
-    // تحديد معدل استقبال الأحداث.
     state
         .rate_limiter
         .check("security-integration-bridge", 300, 60)
-        .await
-        .map_err(|_| AppError::RateLimited)?;
+        .await?;
 
-    // التحقق من محتوى الحدث.
     let summary = event.summary.trim();
 
     if summary.is_empty()
@@ -132,22 +131,23 @@ pub async fn receive_event(
     let action = event.action.as_str();
     let risk = event.action.risk_level();
 
-    // تخزين الحدث في سجل التكامل المركزي.
     sqlx::query(
         r#"
         INSERT INTO security_integration_events (
             section,
             action,
             risk_level,
-            summary
+            summary,
+            actor_id
         )
-        VALUES ($1, $2, $3, $4)
-        "#
+        VALUES ($1, $2, $3, $4, $5)
+        "#,
     )
     .bind(section)
     .bind(action)
     .bind(risk)
     .bind(summary)
+    .bind(event.actor_id)
     .execute(&state.db)
     .await
     .map_err(|error| {
@@ -156,11 +156,9 @@ pub async fn receive_event(
     })?;
 
     Ok(Json(serde_json::json!({
-        "success": true,
-        "message": "Security event received"
+        "success": true
     })))
 }
-
 
 #[derive(Debug, Deserialize)]
 pub struct IntegrationEventsQuery {
@@ -171,31 +169,31 @@ pub struct IntegrationEventsQuery {
 
 #[derive(Debug, Serialize, FromRow)]
 pub struct IntegrationEventRecord {
-    pub id: uuid::Uuid,
+    pub id: Uuid,
     pub section: String,
     pub action: String,
     pub risk_level: String,
     pub summary: String,
+    pub actor_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
 }
 
-/// عرض الأحداث المسجلة من مختلف أقسام المنصة.
 pub async fn list_events(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<IntegrationEventsQuery>,
 ) -> Result<Json<Vec<IntegrationEventRecord>>, AppError> {
-
-    // التحقق من هوية المسؤول وصلاحية عرض الأحداث.
     let user = auth::authenticate(&state, &headers).await?;
 
     security_policy::require_permission(
         &state,
         &user,
         "security.events.view",
-    ).await?;
+    )
+    .await?;
 
-    state.rate_limiter
+    state
+        .rate_limiter
         .check(
             &format!("security-integration-list:{}", user.id),
             60,
@@ -203,7 +201,6 @@ pub async fn list_events(
         )
         .await?;
 
-    // التحقق من أسماء الأقسام المقبولة.
     if let Some(section) = &query.section {
         let allowed = [
             "membership",
@@ -219,7 +216,6 @@ pub async fn list_events(
         }
     }
 
-    // التحقق من مستويات الخطورة.
     if let Some(risk) = &query.risk_level {
         let allowed = ["low", "medium", "high", "critical"];
 
@@ -238,13 +234,14 @@ pub async fn list_events(
             action,
             risk_level,
             summary,
+            actor_id,
             created_at
         FROM security_integration_events
         WHERE ($1::TEXT IS NULL OR section = $1)
           AND ($2::TEXT IS NULL OR risk_level = $2)
         ORDER BY created_at DESC
         LIMIT $3
-        "#
+        "#,
     )
     .bind(query.section)
     .bind(query.risk_level)
