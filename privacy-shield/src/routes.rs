@@ -11,6 +11,7 @@ use crate::{
     error::AppError,
     honeypot,
     security_center,
+    security_admins,
     security_operations,
     state::AppState,
     verification_service,
@@ -90,6 +91,16 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/security/audit",
             get(security_operations::audit),
         )
+
+// Security Administrators Management
+.route(
+    "/api/v1/security/admins",
+    get(security_admins::list_admins),
+)
+.route(
+    "/api/v1/security/admins/{target_user_id}/status",
+    post(security_admins::update_admin_status),
+)
 
         .with_state(state)
 }
