@@ -147,7 +147,11 @@ pub async fn acknowledge_alert(
     headers: HeaderMap,
     Path(alert_id): Path<Uuid>,
 ) -> Result<Json<AcknowledgeAlertResponse>, AppError> {
-    let user = authorize(&state, &headers).await?;
+    let user = authorize(
+    &state,
+    &headers,
+    "security.alerts.manage",
+).await?;
 
     let acknowledged_at = sqlx::query_scalar::<_, DateTime<Utc>>(
         r#"
