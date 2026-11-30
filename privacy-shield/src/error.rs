@@ -21,6 +21,11 @@ pub enum AppError {
     #[error("Invalid request")]
     InvalidRequest,
 
+
+    #[error("Too many requests")]
+    RateLimited,
+
+
     #[error("Service unavailable")]
     Unavailable,
 
