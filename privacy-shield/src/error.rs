@@ -57,6 +57,11 @@ impl IntoResponse for AppError {
                 StatusCode::BAD_REQUEST,
                 "Invalid request"
             ),
+          
+                Self::RateLimited => (
+            StatusCode::TOO_MANY_REQUESTS,
+                "Too many requests"
+            ),
 
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
