@@ -15,6 +15,7 @@ use crate::{
     security_incidents,
     database_change_monitor,
     security_permissions,
+    security_reports,
     security_anomalies,
     security_operations,
     state::AppState,
@@ -137,6 +138,16 @@ pub fn create_router(state: AppState) -> Router {
 .route(
     "/api/v1/security/incidents/{incident_id}",
     put(security_incidents::update_incident),
+)
+
+// Security Reports & Analytics
+.route(
+    "/api/v1/security/reports/overview",
+    get(security_reports::overview),
+)
+.route(
+    "/api/v1/security/reports/events",
+    get(security_reports::event_breakdown),
 )
 
         .with_state(state)
