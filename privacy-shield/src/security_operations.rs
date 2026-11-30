@@ -76,7 +76,11 @@ pub async fn alerts(
     headers: HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Vec<SecurityAlert>>, AppError> {
-    let _user = authorize(&state, &headers).await?;
+    let _user = authorize(
+    &state,
+    &headers,
+    "security.alerts.view",
+).await?;
 
     let limit = query.limit.unwrap_or(50).clamp(1, 100);
 
