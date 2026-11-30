@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+
 use serde_json::json;
 
 #[derive(Debug, thiserror::Error)]
@@ -20,31 +21,54 @@ pub enum AppError {
     #[error("Invalid request")]
     InvalidRequest,
 
+    #[error("Service unavailable")]
+    Unavailable,
+
     #[error("Internal server error")]
     Internal,
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+
         let (status, message) = match self {
-            Self::Unauthorized =>
-                (StatusCode::UNAUTHORIZED, "Unauthorized"),
 
-            Self::Forbidden =>
-                (StatusCode::FORBIDDEN, "Forbidden"),
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "Unauthorized"
+            ),
 
-            Self::NotFound =>
-                (StatusCode::NOT_FOUND, "Not found"),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Forbidden"
+            ),
 
-            Self::InvalidRequest =>
-                (StatusCode::BAD_REQUEST, "Invalid request"),
+            Self::NotFound => (
+                StatusCode::NOT_FOUND,
+                "Not found"
+            ),
 
-            Self::Internal =>
-                (StatusCode::INTERNAL_SERVER_ERROR, "Internal error"),
+            Self::InvalidRequest => (
+                StatusCode::BAD_REQUEST,
+                "Invalid request"
+            ),
+
+            Self::Unavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Service unavailable"
+            ),
+
+            Self::Internal => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Internal error"
+            ),
         };
 
-        (status, Json(json!({
-            "error": message
-        }))).into_response()
+        (
+            status,
+            Json(json!({
+                "error": message
+            }))
+        ).into_response()
     }
 }
