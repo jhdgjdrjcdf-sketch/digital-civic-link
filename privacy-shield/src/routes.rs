@@ -12,6 +12,7 @@ use crate::{
     honeypot,
     security_center,
     security_admins,
+    database_change_monitor,
     security_permissions,
     security_operations,
     state::AppState,
@@ -108,6 +109,12 @@ pub fn create_router(state: AppState) -> Router {
     "/api/v1/security/admins/{target_user_id}/permissions",
     get(security_permissions::list_permissions)
         .put(security_permissions::replace_permissions),
+)
+
+// Database Change Monitoring
+.route(
+    "/api/v1/security/database-changes",
+    get(database_change_monitor::list_changes),
 )
 
         .with_state(state)
