@@ -16,6 +16,8 @@ mod routes;
 mod security_engine;
 mod honeypot;
 mod security_center;
+mod rate_limit;
+mod security_audit;
 
 use anyhow::Result;
 use std::net::SocketAddr;
