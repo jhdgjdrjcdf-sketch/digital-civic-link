@@ -74,9 +74,9 @@ pub fn create_router(state: AppState) -> Router {
             post(security_center::acknowledge),
         )
         .route(
-            "/api/v1/security/alerts",
-            get(security_operations::alerts),
-        )
+    "/api/v1/security/alerts/{alert_id}/ack",
+    post(security_operations::acknowledge_alert),
+)
         .route(
             "/api/v1/security/audit",
             get(security_operations::audit),
