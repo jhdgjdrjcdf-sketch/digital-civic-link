@@ -5,13 +5,18 @@ import { ShieldCheck, AlertCircle } from "lucide-react";
 
 import SecurityOverview from "@/components/admin/security/SecurityOverview";
 import SecurityEventsTable from "@/components/admin/security/SecurityEventsTable";
+import SecurityOperationsPanel from "@/components/admin/security/SecurityOperationsPanel";
 
 import {
   acknowledgeSecurityEvent,
   getSecurityEvents,
   getSecuritySummary,
+  getSecurityAlerts,
+  getSecurityAudit,
   type SecurityEvent,
   type SecuritySummary,
+  type SecurityAlert,
+  type SecurityAuditRecord,
 } from "@/lib/security-api";
 
 export const Route = createFileRoute("/admin_/security")({
@@ -22,39 +27,66 @@ export const Route = createFileRoute("/admin_/security")({
 function SecurityCenterPage() {
   const [summary, setSummary] = useState<SecuritySummary | null>(null);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlert[]>([]);
+  const [audit, setAudit] = useState<SecurityAuditRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadSecurityData = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadSecurityData = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) {
+        setLoading(true);
+      }
 
-    try {
-      const [summaryData, eventData] = await Promise.all([
-        getSecuritySummary(),
-        getSecurityEvents(),
-      ]);
+      setError("");
 
-      setSummary(summaryData);
-      setEvents(eventData);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "تعذر تحميل بيانات مركز الأمن.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      try {
+        const [
+          summaryData,
+          eventData,
+          alertData,
+          auditData,
+        ] = await Promise.all([
+          getSecuritySummary(),
+          getSecurityEvents(),
+          getSecurityAlerts(),
+          getSecurityAudit(),
+        ]);
+
+        setSummary(summaryData);
+        setEvents(eventData);
+        setAlerts(alertData);
+        setAudit(auditData);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "تعذر تحميل بيانات مركز الأمن.",
+        );
+      } finally {
+        if (showLoading) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     void loadSecurityData();
+
+    const intervalId = window.setInterval(() => {
+      void loadSecurityData(false);
+    }, 30_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
   }, [loadSecurityData]);
 
   async function handleAcknowledge(id: string) {
     await acknowledgeSecurityEvent(id);
-    await loadSecurityData();
+    await loadSecurityData(false);
   }
 
   return (
@@ -74,8 +106,8 @@ function SecurityCenterPage() {
         </div>
 
         <p className="max-w-3xl text-sm leading-7 text-muted-foreground">
-          متابعة الأحداث الأمنية، مراجعة محاولات الوصول غير المصرح بها،
-          ومراقبة مؤشرات الحماية المسجلة في الخادم.
+          متابعة الأحداث الأمنية والتنبيهات وسجل العمليات الإدارية
+          المسجلة في خدمة الحماية.
         </p>
       </header>
 
@@ -85,7 +117,7 @@ function SecurityCenterPage() {
           <div>
             <p className="font-semibold">حالة مركز الأمن</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              البيانات المعروضة تُجلب من خدمة Rust، ولا تُستخدم أرقام تجريبية.
+              يتم تحديث البيانات تلقائياً كل 30 ثانية أثناء فتح الصفحة.
             </p>
           </div>
         </div>
@@ -112,6 +144,12 @@ function SecurityCenterPage() {
         loading={loading}
         onRefresh={() => void loadSecurityData()}
         onAcknowledge={handleAcknowledge}
+      />
+
+      <SecurityOperationsPanel
+        alerts={alerts}
+        audit={audit}
+        loading={loading}
       />
     </main>
   );
