@@ -300,7 +300,31 @@ export default function SecurityOperationsPanel({
                     </time>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+  {alert.acknowledged_at ? (
+    <span className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
+      <CheckCircle2 className="size-4" />
+      تمت المراجعة
+    </span>
+  ) : (
+    <span className="text-xs text-muted-foreground">
+      بانتظار المراجعة
+    </span>
+  )}
+
+  {!alert.acknowledged_at && (
+    <button
+      type="button"
+      onClick={() => handleAcknowledgeAlert(alert.id)}
+      disabled={processingId === alert.id}
+      className="rounded-lg border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+    >
+      {processingId === alert.id
+        ? "جارٍ التأكيد..."
+        : "تأكيد معالجة التنبيه"}
+    </button>
+  )}
+</div>
                     {alert.acknowledged_at ? (
                       <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
                         <CheckCircle2 className="size-4" />
