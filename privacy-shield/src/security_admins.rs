@@ -39,7 +39,11 @@ async fn authorize(
 ) -> Result<auth::AuthUser, AppError> {
     let user = auth::authenticate(state, headers).await?;
 
-    access_gateway::require_privacy_admin(state, &user).await?;
+    crate::security_policy::require_permission(
+    state,
+    &user,
+    permission,
+).await?;
 
     state
         .rate_limiter
@@ -58,7 +62,11 @@ pub async fn list_admins(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<SecurityAdmin>>, AppError> {
-    let _user = authorize(&state, &headers).await?;
+    let _user = authorize(
+    &state,
+    &headers,
+    "security.admins.view",
+).await?;
 
     let admins = sqlx::query_as::<_, SecurityAdmin>(
         r#"
@@ -81,7 +89,11 @@ pub async fn update_admin_status(
     Path(target_user_id): Path<Uuid>,
     Json(request): Json<UpdateAdminStatusRequest>,
 ) -> Result<Json<UpdateAdminStatusResponse>, AppError> {
-    let actor = authorize(&state, &headers).await?;
+    let actor = authorize(
+    &state,
+    &headers,
+    "security.admins.manage",
+).await?;
 
     // منع المسؤول من تعطيل حسابه بنفسه.
     if actor.id == target_user_id && !request.enabled {
