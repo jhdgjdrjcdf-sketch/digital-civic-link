@@ -23,6 +23,7 @@ mod security_event_logger;
 mod security_admins;
 mod security_permissions;
 mod database_change_monitor;
+mod security_anomalies;
 
 use anyhow::Result;
 use std::net::SocketAddr;
