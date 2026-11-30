@@ -47,8 +47,13 @@ async fn verify(
 
 pub fn create_router(state: AppState) -> Router {
     Router::new()
+        // Health
         .route("/health", get(health))
+
+        // Membership verification
         .route("/api/v1/verify", get(verify))
+
+        // Honeypot endpoints
         .route(
             "/decoy/admin",
             get(honeypot::trap).post(honeypot::trap),
@@ -61,6 +66,8 @@ pub fn create_router(state: AppState) -> Router {
             "/decoy/login",
             get(honeypot::trap).post(honeypot::trap),
         )
+
+        // Security Center
         .route(
             "/api/v1/security/summary",
             get(security_center::summary),
@@ -73,13 +80,16 @@ pub fn create_router(state: AppState) -> Router {
             "/api/v1/security/events/{event_id}/ack",
             post(security_center::acknowledge),
         )
+
+        // Security Operations
         .route(
-    "/api/v1/security/alerts/{alert_id}/ack",
-    post(security_operations::acknowledge_alert),
-)
+            "/api/v1/security/alerts/{alert_id}/ack",
+            post(security_operations::acknowledge_alert),
+        )
         .route(
             "/api/v1/security/audit",
             get(security_operations::audit),
         )
+
         .with_state(state)
 }
