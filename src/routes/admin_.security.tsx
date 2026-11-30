@@ -90,6 +90,11 @@ function SecurityCenterPage() {
     await loadSecurityData(false);
   }
 
+async function handleAcknowledgeAlert(id: string) {
+  await acknowledgeSecurityAlert(id);
+  await loadSecurityData(false);
+}
+
   return (
     <main className="min-h-screen space-y-8 p-4 sm:p-8" dir="rtl">
       <header className="space-y-3">
