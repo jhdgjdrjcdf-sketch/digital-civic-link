@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { logSecurityEvent } from "@/lib/security-events";
 import { Plus, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +44,12 @@ export function AdminMembers({ currentUserId }: { currentUserId: string | undefi
       return (data ?? []) as Member[];
     },
   });
+
+await logSecurityEvent({
+  section: "admin_panel",
+  action: "permission_changed",
+  summary: "تم تغيير صلاحيات مسؤول",
+});
 
   const change = useMutation({
     mutationFn: async (p: Pending) => {
