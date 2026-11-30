@@ -17,6 +17,7 @@ use crate::{
     security_permissions,
     security_reports,
     security_anomalies,
+    security_integration,
     security_operations,
     state::AppState,
     verification_service,
@@ -148,6 +149,12 @@ pub fn create_router(state: AppState) -> Router {
 .route(
     "/api/v1/security/reports/events",
     get(security_reports::event_breakdown),
+)
+
+// Security Integration Bridge
+.route(
+    "/api/v1/security/integration/events",
+    post(security_integration::receive_event),
 )
 
         .with_state(state)
