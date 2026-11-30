@@ -1,6 +1,10 @@
 
 import { useEffect, useRef } from "react";
-import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl";
+import type {
+  Map as MapLibreMap,
+  GeoJSONSource,
+  MapLayerMouseEvent,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 export type MapPin = {
