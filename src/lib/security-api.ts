@@ -110,3 +110,16 @@ export function getSecurityAudit() {
     "/api/v1/security/audit?limit=100",
   );
 }
+
+
+export function acknowledgeSecurityAlert(id: string) {
+  return securityFetch<{
+    success: boolean;
+    alert_id: string;
+    acknowledged_at: string;
+  }>(
+    `/api/v1/security/alerts/${encodeURIComponent(id)}/ack`,
+    { method: "POST" },
+  );
+}
+
