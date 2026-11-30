@@ -27,6 +27,7 @@ mod security_anomalies;
 mod security_incidents;
 mod security_reports;
 mod security_policy;
+mod security_integration;
 
 use anyhow::Result;
 use std::net::SocketAddr;
