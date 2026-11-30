@@ -13,6 +13,7 @@ mod audit_engine;
 mod retention_engine;
 mod incident_monitor;
 mod routes;
+mod security_engine;
 
 use anyhow::Result;
 use std::net::SocketAddr;
