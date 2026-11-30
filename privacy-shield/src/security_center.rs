@@ -88,7 +88,11 @@ pub async fn summary(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<SecuritySummary>, AppError> {
-    let _user = authorize(&state, &headers).await?;
+    let _user = authorize(
+    &state,
+    &headers,
+    "security.dashboard.view",
+).await?;
 
     let result = sqlx::query_as::<
         _,
@@ -173,7 +177,12 @@ pub async fn acknowledge(
     headers: HeaderMap,
     Path(event_id): Path<Uuid>,
 ) -> Result<Json<AcknowledgeResponse>, AppError> {
-    let user = authorize(&state, &headers).await?;
+   
+  let _user = authorize(
+    &state,
+    &headers,
+    "security.events.view",
+).await?;
 
     let result = sqlx::query(
         r#"
