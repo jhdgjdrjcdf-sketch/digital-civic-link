@@ -36,7 +36,28 @@ export default function SecurityOperationsPanel({
   alerts,
   audit,
   loading,
+  onAcknowledgeAlert,
 }: Props) {
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+
+  async function handleAcknowledgeAlert(id: string) {
+    setProcessingId(id);
+    setActionError("");
+
+    try {
+      await onAcknowledgeAlert(id);
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "تعذرت معالجة التنبيه.",
+      );
+    } finally {
+      setProcessingId(null);
+    }
+  }
+
   const [activeTab, setActiveTab] = useState<Tab>("alerts");
   const [severity, setSeverity] = useState<SeverityFilter>("all");
   const [fromDate, setFromDate] = useState("");
