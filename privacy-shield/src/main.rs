@@ -20,6 +20,7 @@ mod rate_limit;
 mod security_audit;
 mod security_operations;
 mod security_event_logger;
+mod security_admins;
 
 use anyhow::Result;
 use std::net::SocketAddr;
