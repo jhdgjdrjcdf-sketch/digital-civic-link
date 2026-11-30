@@ -52,19 +52,21 @@ pub struct AcknowledgeAlertResponse {
 async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
+    permission: &str,
 ) -> Result<auth::AuthUser, AppError> {
     let user = auth::authenticate(state, headers).await?;
 
-    access_gateway::require_privacy_admin(state, &user).await?;
+    crate::security_policy::require_permission(
+        state,
+        &user,
+        permission,
+    ).await?;
 
-    state
-        .rate_limiter
-        .check(
-            &format!("security-admin:{}", user.id),
-            60,
-            60,
-        )
-        .await?;
+    state.rate_limiter.check(
+        &format!("security-admin:{}", user.id),
+        60,
+        60,
+    ).await?;
 
     Ok(user)
 }
