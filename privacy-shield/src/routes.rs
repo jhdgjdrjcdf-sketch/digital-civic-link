@@ -12,6 +12,7 @@ use crate::{
     honeypot,
     security_center,
     security_admins,
+    security_permissions,
     security_operations,
     state::AppState,
     verification_service,
@@ -100,6 +101,13 @@ pub fn create_router(state: AppState) -> Router {
 .route(
     "/api/v1/security/admins/{target_user_id}/status",
     post(security_admins::update_admin_status),
+)
+
+// Fine-grained Security Permissions
+.route(
+    "/api/v1/security/admins/{target_user_id}/permissions",
+    get(security_permissions::list_permissions)
+        .put(security_permissions::replace_permissions),
 )
 
         .with_state(state)
