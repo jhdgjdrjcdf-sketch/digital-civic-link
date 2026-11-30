@@ -152,11 +152,12 @@ async function handleAcknowledgeAlert(id: string) {
         onAcknowledge={handleAcknowledge}
       />
 
-      <SecurityOperationsPanel
-        alerts={alerts}
-        audit={audit}
-        loading={loading}
-      />
+     <SecurityOperationsPanel
+  alerts={alerts}
+  audit={audit}
+  loading={loading}
+  onAcknowledgeAlert={handleAcknowledgeAlert}
+/>
     </main>
   );
 }
