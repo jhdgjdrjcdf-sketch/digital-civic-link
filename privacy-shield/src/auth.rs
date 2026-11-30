@@ -1,6 +1,7 @@
 
 use crate::{
     error::AppError,
+    security_event_logger,
     state::AppState,
 };
 
@@ -31,11 +32,15 @@ struct Claims {
     aal: Option<String>,
 }
 
+async fn unauthorized(state: &AppState) -> AppError {
+    security_event_logger::auth_failure(state).await;
+    AppError::Unauthorized
+}
+
 async fn load_jwks(
     state: &AppState,
     force_refresh: bool,
 ) -> Result<JwkSet, AppError> {
-
     if !force_refresh {
         let cache = state.jwks_cache.read().await;
 
@@ -51,7 +56,8 @@ async fn load_jwks(
         state.config.supabase_url.trim_end_matches('/')
     );
 
-    let response = state.http
+    let response = state
+        .http
         .get(url)
         .send()
         .await
@@ -66,15 +72,11 @@ async fn load_jwks(
         .await
         .map_err(|_| AppError::Unavailable)?;
 
-    let expires_at = Instant::now()
-        + Duration::from_secs(900);
+    let expires_at = Instant::now() + Duration::from_secs(900);
 
     let mut cache = state.jwks_cache.write().await;
 
-    *cache = Some((
-        keys.clone(),
-        expires_at
-    ));
+    *cache = Some((keys.clone(), expires_at));
 
     Ok(keys)
 }
@@ -83,30 +85,30 @@ pub async fn authenticate(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<AuthUser, AppError> {
-
-    let token = headers
+    let token = match headers
         .get("Authorization")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .filter(|value| !value.is_empty())
-        .ok_or(AppError::Unauthorized)?;
+    {
+        Some(token) => token,
+        None => return Err(unauthorized(state).await),
+    };
 
-    let header = decode_header(token)
-        .map_err(|_| AppError::Unauthorized)?;
+    let header = match decode_header(token) {
+        Ok(header) => header,
+        Err(_) => return Err(unauthorized(state).await),
+    };
 
     match header.alg {
-        Algorithm::RS256
-        | Algorithm::ES256
-        | Algorithm::EdDSA => {}
-
-        _ => {
-            return Err(AppError::Unauthorized);
-        }
+        Algorithm::RS256 | Algorithm::ES256 | Algorithm::EdDSA => {}
+        _ => return Err(unauthorized(state).await),
     }
 
-    let kid = header.kid
-        .as_deref()
-        .ok_or(AppError::Unauthorized)?;
+    let kid = match header.kid.as_deref() {
+        Some(kid) => kid,
+        None => return Err(unauthorized(state).await),
+    };
 
     let mut keys = load_jwks(state, false).await?;
 
@@ -117,11 +119,15 @@ pub async fn authenticate(
         jwk = keys.find(kid);
     }
 
-    let jwk = jwk
-        .ok_or(AppError::Unauthorized)?;
+    let jwk = match jwk {
+        Some(jwk) => jwk,
+        None => return Err(unauthorized(state).await),
+    };
 
-    let key = DecodingKey::from_jwk(jwk)
-        .map_err(|_| AppError::Unauthorized)?;
+    let key = match DecodingKey::from_jwk(jwk) {
+        Ok(key) => key,
+        Err(_) => return Err(unauthorized(state).await),
+    };
 
     let issuer = format!(
         "{}/auth/v1",
@@ -138,16 +144,19 @@ pub async fn authenticate(
 
     validation.leeway = 30;
 
-    let claims = decode::<Claims>(
+    let claims = match decode::<Claims>(
         token,
         &key,
-        &validation
-    )
-    .map_err(|_| AppError::Unauthorized)?
-    .claims;
+        &validation,
+    ) {
+        Ok(data) => data.claims,
+        Err(_) => return Err(unauthorized(state).await),
+    };
 
-    let id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| AppError::Unauthorized)?;
+    let id = match Uuid::parse_str(&claims.sub) {
+        Ok(id) => id,
+        Err(_) => return Err(unauthorized(state).await),
+    };
 
     Ok(AuthUser {
         id,
