@@ -12,6 +12,7 @@ use crate::{
     honeypot,
     security_center,
     security_admins,
+    security_incidents,
     database_change_monitor,
     security_permissions,
     security_anomalies,
@@ -122,6 +123,20 @@ pub fn create_router(state: AppState) -> Router {
 .route(
     "/api/v1/security/anomalies",
     get(security_anomalies::list_anomalies),
+)
+
+// Security Incident Management
+.route(
+    "/api/v1/security/incidents",
+    get(security_incidents::list_incidents),
+)
+.route(
+    "/api/v1/security/alerts/{alert_id}/incident",
+    post(security_incidents::create_from_alert),
+)
+.route(
+    "/api/v1/security/incidents/{incident_id}",
+    put(security_incidents::update_incident),
 )
 
         .with_state(state)
