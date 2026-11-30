@@ -1,7 +1,7 @@
 
 use axum::{
     extract::{Query, State},
-    routing::{get, post},
+    routing::{get, post, put},
     Json,
     Router,
 };
