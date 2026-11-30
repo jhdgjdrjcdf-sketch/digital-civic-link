@@ -9,6 +9,7 @@ import SecurityOperationsPanel from "@/components/admin/security/SecurityOperati
 
 import {
   acknowledgeSecurityEvent,
+  acknowledgeSecurityAlert,
   getSecurityEvents,
   getSecuritySummary,
   getSecurityAlerts,
