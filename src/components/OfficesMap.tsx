@@ -382,8 +382,11 @@ export function OfficesMap({
               if (error || zoom == null || !feature.geometry) return;
 
               const coordinates = (
-                feature.geometry as GeoJSON.Point
-              ).coordinates as [number, number];
+  feature.geometry as {
+    type: "Point";
+    coordinates: [number, number];
+  }
+).coordinates;
 
               map!.easeTo({
                 center: coordinates,
