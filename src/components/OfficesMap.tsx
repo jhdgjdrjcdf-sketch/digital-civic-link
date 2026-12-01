@@ -512,9 +512,7 @@ export function OfficesMap({
     }
 
     void previous;
-   const coordinates = (
-  feature.geometry as GeoJSON.Point
-).coordinates as [number, number]; 
+
   }, [selectedId, pins]);
 
   // Update the user's location.
