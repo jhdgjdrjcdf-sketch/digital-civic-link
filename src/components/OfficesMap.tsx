@@ -472,51 +472,47 @@ export function OfficesMap({
   }, [pins]);
 
   // Update the selected marker.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+  
+useEffect(() => {
+  const map = mapRef.current;
+  if (!map || !map.isStyleLoaded()) return;
 
-    const previous = map.getFeatureState({
-      source: "directory-pins",
-      id: selectedRef.current ?? "",
-    });
+  const previousId = selectedRef.current;
 
-    if (selectedRef.current) {
-      map.setFeatureState(
-        {
-          source: "directory-pins",
-          id: selectedRef.current,
-        },
-        { selected: false },
-      );
+  if (previousId) {
+    map.setFeatureState(
+      {
+        source: "directory-pins",
+        id: previousId,
+      },
+      { selected: false },
+    );
+  }
+
+  if (selectedId) {
+    map.setFeatureState(
+      {
+        source: "directory-pins",
+        id: selectedId,
+      },
+      { selected: true },
+    );
+
+    const pin = pins.find((item) => item.id === selectedId);
+
+    if (pin) {
+      map.flyTo({
+        center: [pin.lng, pin.lat],
+        zoom: Math.max(map.getZoom(), 13),
+        pitch: 62,
+        bearing: -20,
+        duration: 1200,
+      });
     }
+  }
 
-    if (selectedId) {
-      map.setFeatureState(
-        {
-          source: "directory-pins",
-          id: selectedId,
-        },
-        { selected: true },
-      );
-
-      const pin = pins.find((item) => item.id === selectedId);
-
-      if (pin) {
-        map.flyTo({
-          center: [pin.lng, pin.lat],
-          zoom: Math.max(map.getZoom(), 13),
-          pitch: 62,
-          bearing: -20,
-          duration: 1200,
-          essential: true,
-        });
-      }
-    }
-
-    void previous;
-
-  }, [selectedId, pins]);
+  selectedRef.current = selectedId;
+}, [selectedId, pins]);
 
   // Update the user's location.
   useEffect(() => {
