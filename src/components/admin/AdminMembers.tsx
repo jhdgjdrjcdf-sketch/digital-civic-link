@@ -45,12 +45,6 @@ export function AdminMembers({ currentUserId }: { currentUserId: string | undefi
     },
   });
 
-await logSecurityEvent({
-  section: "admin_panel",
-  action: "permission_changed",
-  summary: "تم تغيير صلاحيات مسؤول",
-});
-
   const change = useMutation({
     mutationFn: async (p: Pending) => {
       if (p.member.user_id === currentUserId) throw new Error("You can't change your own roles.");
@@ -59,6 +53,15 @@ await logSecurityEvent({
           ? await supabase.rpc("grant_role", { _user_id: p.member.user_id, _role: p.role })
           : await supabase.rpc("revoke_role", { _user_id: p.member.user_id, _role: p.role });
       if (error) throw error;
+      try {
+        await logSecurityEvent({
+          section: "admin_panel",
+          action: "permission_changed",
+          summary: "تم تغيير صلاحيات مسؤول",
+        });
+      } catch {
+        // logging must never block the role change
+      }
     },
     onSuccess: (_d, p) => {
       toast.success(p.kind === "grant" ? "Role granted." : "Role removed.");
