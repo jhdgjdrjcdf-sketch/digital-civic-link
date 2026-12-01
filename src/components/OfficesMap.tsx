@@ -399,7 +399,7 @@ export function OfficesMap({
 
         // Clicking an office or candidate selects it.
         const handlePinClick = (
-          event: maplibre.MapLayerMouseEvent,
+          event: MapLayerMouseEvent
         ) => {
           const feature = event.features?.[0];
           const id = feature?.properties?.id;
