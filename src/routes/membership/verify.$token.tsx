@@ -22,7 +22,7 @@ function VerifyMembershipPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const api = import.meta.env.VITE_MEMBERSHIP_API_URL;
+    const api = import.meta.env["VITE_MEMBERSHIP_API_URL"];
 
     if (!api || !/^[a-f0-9]{64}$/i.test(token)) {
       setLoading(false);

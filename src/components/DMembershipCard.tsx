@@ -34,7 +34,7 @@ export default function DigitalMembershipCard() {
         return;
       }
 
-      const { data, error: queryError } = await supabase
+      const { data, error: queryError } = await (supabase as unknown as { from: (t: string) => any })
         .from("membership_cards")
         .select(
           "id, member_name, membership_number, verification_token, status, issued_at, expires_at"

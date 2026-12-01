@@ -1,7 +1,7 @@
 
 import { supabase } from "@/integrations/supabase/client";
 
-const ENGINE_URL = import.meta.env.VITE_ACADEMY_ENGINE_URL as
+const ENGINE_URL = import.meta.env["VITE_ACADEMY_ENGINE_URL"] as
   | string
   | undefined;
 

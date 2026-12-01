@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Search,
   RefreshCw,
@@ -28,7 +28,7 @@ export default function MembershipCardsAdmin() {
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await supabase
+    const { data, error: fetchError } = await (supabase as unknown as { from: (t: string) => any })
       .from("membership_cards")
       .select(
         "id, membership_number, status, issued_at, expires_at, applicant_id",
@@ -56,7 +56,7 @@ export default function MembershipCardsAdmin() {
 
     if (!confirmed) return;
 
-    const { error: revokeError } = await supabase.rpc(
+    const { error: revokeError } = await (supabase as unknown as { rpc: (n: string, a: object) => any }).rpc(
       "revoke_membership_card",
       { p_card_id: cardId },
     );

@@ -67,7 +67,7 @@ const SECTION_LABELS: Record<string, string> = {
   admin_panel: "لوحة الإدارة",
 };
 
-export const Route = createFileRoute("/admin/security")({
+export const Route = createFileRoute("/admin_/security-events")({
   staticData: { sitemap: false },
   head: () => ({
     meta: [

@@ -325,17 +325,6 @@ export default function SecurityOperationsPanel({
     </button>
   )}
 </div>
-                    {alert.acknowledged_at ? (
-                      <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
-                        <CheckCircle2 className="size-4" />
-                        تمت المراجعة
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">
-                        بانتظار المراجعة
-                      </span>
-                    )}
-                  </div>
                 </article>
               ))}
             </div>

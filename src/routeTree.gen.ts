@@ -25,16 +25,21 @@ import { Route as PollsRouteImport } from './routes/polls'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as AcademyIndexRouteImport } from './routes/academy.index'
 import { Route as AcademyCourseIdRouteImport } from './routes/academy.$courseId'
+import { Route as AcademyExamsRouteImport } from './routes/academy.exams'
 import { Route as AcademyInstructorRouteImport } from './routes/academy.instructor'
 import { Route as AcademyMyRouteImport } from './routes/academy.my'
 import { Route as AcademyVerifyRouteImport } from './routes/academy.verify'
 import { Route as AdminMembershipRouteImport } from './routes/admin_.membership'
+import { Route as AdminSecurityRouteImport } from './routes/admin_.security'
+import { Route as AdminSecurityEventsRouteImport } from './routes/admin_.security-events'
 import { Route as EventsEventIdRouteImport } from './routes/events.$eventId'
 import { Route as MeetingsIndexRouteImport } from './routes/meetings.index'
 import { Route as MeetingsMeetingIdRouteImport } from './routes/meetings.$meetingId'
+import { Route as MembershipCardRouteImport } from './routes/membership/card'
 import { Route as NewsNewsIdRouteImport } from './routes/news.$newsId'
 import { Route as AcademyCertificateSerialRouteImport } from './routes/academy.certificate.$serial'
 import { Route as AcademyLearnCourseIdRouteImport } from './routes/academy.learn.$courseId'
+import { Route as MembershipVerifyTokenRouteImport } from './routes/membership/verify.$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -116,6 +121,11 @@ const AcademyCourseIdRoute = AcademyCourseIdRouteImport.update({
   path: '/academy/$courseId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AcademyExamsRoute = AcademyExamsRouteImport.update({
+  id: '/academy/exams',
+  path: '/academy/exams',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AcademyInstructorRoute = AcademyInstructorRouteImport.update({
   id: '/academy/instructor',
   path: '/academy/instructor',
@@ -136,6 +146,16 @@ const AdminMembershipRoute = AdminMembershipRouteImport.update({
   path: '/admin/membership',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminSecurityRoute = AdminSecurityRouteImport.update({
+  id: '/admin_/security',
+  path: '/admin/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSecurityEventsRoute = AdminSecurityEventsRouteImport.update({
+  id: '/admin_/security-events',
+  path: '/admin/security-events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EventsEventIdRoute = EventsEventIdRouteImport.update({
   id: '/$eventId',
   path: '/$eventId',
@@ -150,6 +170,11 @@ const MeetingsMeetingIdRoute = MeetingsMeetingIdRouteImport.update({
   id: '/meetings/$meetingId',
   path: '/meetings/$meetingId',
   getParentRoute: () => rootRouteImport,
+} as any)
+const MembershipCardRoute = MembershipCardRouteImport.update({
+  id: '/card',
+  path: '/card',
+  getParentRoute: () => MembershipRoute,
 } as any)
 const NewsNewsIdRoute = NewsNewsIdRouteImport.update({
   id: '/$newsId',
@@ -167,6 +192,11 @@ const AcademyLearnCourseIdRoute = AcademyLearnCourseIdRouteImport.update({
   path: '/academy/learn/$courseId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MembershipVerifyTokenRoute = MembershipVerifyTokenRouteImport.update({
+  id: '/verify/$token',
+  path: '/verify/$token',
+  getParentRoute: () => MembershipRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -177,24 +207,29 @@ export interface FileRoutesByFullPath {
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
-  '/membership': typeof MembershipRoute
+  '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/academy/$courseId': typeof AcademyCourseIdRoute
+  '/academy/exams': typeof AcademyExamsRoute
   '/academy/instructor': typeof AcademyInstructorRoute
   '/academy/my': typeof AcademyMyRoute
   '/academy/verify': typeof AcademyVerifyRoute
   '/admin/membership': typeof AdminMembershipRoute
+  '/admin/security': typeof AdminSecurityRoute
+  '/admin/security-events': typeof AdminSecurityEventsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/meetings/$meetingId': typeof MeetingsMeetingIdRoute
+  '/membership/card': typeof MembershipCardRoute
   '/news/$newsId': typeof NewsNewsIdRoute
   '/academy/': typeof AcademyIndexRoute
   '/meetings/': typeof MeetingsIndexRoute
   '/academy/certificate/$serial': typeof AcademyCertificateSerialRoute
   '/academy/learn/$courseId': typeof AcademyLearnCourseIdRoute
+  '/membership/verify/$token': typeof MembershipVerifyTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -205,24 +240,29 @@ export interface FileRoutesByTo {
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
-  '/membership': typeof MembershipRoute
+  '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/academy/$courseId': typeof AcademyCourseIdRoute
+  '/academy/exams': typeof AcademyExamsRoute
   '/academy/instructor': typeof AcademyInstructorRoute
   '/academy/my': typeof AcademyMyRoute
   '/academy/verify': typeof AcademyVerifyRoute
   '/admin/membership': typeof AdminMembershipRoute
+  '/admin/security': typeof AdminSecurityRoute
+  '/admin/security-events': typeof AdminSecurityEventsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/meetings/$meetingId': typeof MeetingsMeetingIdRoute
+  '/membership/card': typeof MembershipCardRoute
   '/news/$newsId': typeof NewsNewsIdRoute
   '/academy': typeof AcademyIndexRoute
   '/meetings': typeof MeetingsIndexRoute
   '/academy/certificate/$serial': typeof AcademyCertificateSerialRoute
   '/academy/learn/$courseId': typeof AcademyLearnCourseIdRoute
+  '/membership/verify/$token': typeof MembershipVerifyTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -234,24 +274,29 @@ export interface FileRoutesById {
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
-  '/membership': typeof MembershipRoute
+  '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/academy/$courseId': typeof AcademyCourseIdRoute
+  '/academy/exams': typeof AcademyExamsRoute
   '/academy/instructor': typeof AcademyInstructorRoute
   '/academy/my': typeof AcademyMyRoute
   '/academy/verify': typeof AcademyVerifyRoute
   '/admin_/membership': typeof AdminMembershipRoute
+  '/admin_/security': typeof AdminSecurityRoute
+  '/admin_/security-events': typeof AdminSecurityEventsRoute
   '/events/$eventId': typeof EventsEventIdRoute
   '/meetings/$meetingId': typeof MeetingsMeetingIdRoute
+  '/membership/card': typeof MembershipCardRoute
   '/news/$newsId': typeof NewsNewsIdRoute
   '/academy/': typeof AcademyIndexRoute
   '/meetings/': typeof MeetingsIndexRoute
   '/academy/certificate/$serial': typeof AcademyCertificateSerialRoute
   '/academy/learn/$courseId': typeof AcademyLearnCourseIdRoute
+  '/membership/verify/$token': typeof MembershipVerifyTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -271,17 +316,22 @@ export interface FileRouteTypes {
     | '/polls'
     | '/sitemap.xml'
     | '/academy/$courseId'
+    | '/academy/exams'
     | '/academy/instructor'
     | '/academy/my'
     | '/academy/verify'
     | '/admin/membership'
+    | '/admin/security'
+    | '/admin/security-events'
     | '/events/$eventId'
     | '/meetings/$meetingId'
+    | '/membership/card'
     | '/news/$newsId'
     | '/academy/'
     | '/meetings/'
     | '/academy/certificate/$serial'
     | '/academy/learn/$courseId'
+    | '/membership/verify/$token'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -299,17 +349,22 @@ export interface FileRouteTypes {
     | '/polls'
     | '/sitemap.xml'
     | '/academy/$courseId'
+    | '/academy/exams'
     | '/academy/instructor'
     | '/academy/my'
     | '/academy/verify'
     | '/admin/membership'
+    | '/admin/security'
+    | '/admin/security-events'
     | '/events/$eventId'
     | '/meetings/$meetingId'
+    | '/membership/card'
     | '/news/$newsId'
     | '/academy'
     | '/meetings'
     | '/academy/certificate/$serial'
     | '/academy/learn/$courseId'
+    | '/membership/verify/$token'
   id:
     | '__root__'
     | '/'
@@ -327,17 +382,22 @@ export interface FileRouteTypes {
     | '/polls'
     | '/sitemap.xml'
     | '/academy/$courseId'
+    | '/academy/exams'
     | '/academy/instructor'
     | '/academy/my'
     | '/academy/verify'
     | '/admin_/membership'
+    | '/admin_/security'
+    | '/admin_/security-events'
     | '/events/$eventId'
     | '/meetings/$meetingId'
+    | '/membership/card'
     | '/news/$newsId'
     | '/academy/'
     | '/meetings/'
     | '/academy/certificate/$serial'
     | '/academy/learn/$courseId'
+    | '/membership/verify/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -349,17 +409,20 @@ export interface RootRouteChildren {
   CouncilRoute: typeof CouncilRoute
   EventsRoute: typeof EventsRouteWithChildren
   ForumRoute: typeof ForumRoute
-  MembershipRoute: typeof MembershipRoute
+  MembershipRoute: typeof MembershipRouteWithChildren
   MoreRoute: typeof MoreRoute
   NewsRoute: typeof NewsRouteWithChildren
   OfficesRoute: typeof OfficesRoute
   PollsRoute: typeof PollsRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   AcademyCourseIdRoute: typeof AcademyCourseIdRoute
+  AcademyExamsRoute: typeof AcademyExamsRoute
   AcademyInstructorRoute: typeof AcademyInstructorRoute
   AcademyMyRoute: typeof AcademyMyRoute
   AcademyVerifyRoute: typeof AcademyVerifyRoute
   AdminMembershipRoute: typeof AdminMembershipRoute
+  AdminSecurityRoute: typeof AdminSecurityRoute
+  AdminSecurityEventsRoute: typeof AdminSecurityEventsRoute
   MeetingsMeetingIdRoute: typeof MeetingsMeetingIdRoute
   AcademyIndexRoute: typeof AcademyIndexRoute
   MeetingsIndexRoute: typeof MeetingsIndexRoute
@@ -481,6 +544,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AcademyCourseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/academy/exams': {
+      id: '/academy/exams'
+      path: '/academy/exams'
+      fullPath: '/academy/exams'
+      preLoaderRoute: typeof AcademyExamsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/academy/instructor': {
       id: '/academy/instructor'
       path: '/academy/instructor'
@@ -509,6 +579,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMembershipRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/security': {
+      id: '/admin_/security'
+      path: '/admin/security'
+      fullPath: '/admin/security'
+      preLoaderRoute: typeof AdminSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin_/security-events': {
+      id: '/admin_/security-events'
+      path: '/admin/security-events'
+      fullPath: '/admin/security-events'
+      preLoaderRoute: typeof AdminSecurityEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/events/$eventId': {
       id: '/events/$eventId'
       path: '/$eventId'
@@ -529,6 +613,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/meetings/$meetingId'
       preLoaderRoute: typeof MeetingsMeetingIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/membership/card': {
+      id: '/membership/card'
+      path: '/card'
+      fullPath: '/membership/card'
+      preLoaderRoute: typeof MembershipCardRouteImport
+      parentRoute: typeof MembershipRoute
     }
     '/news/$newsId': {
       id: '/news/$newsId'
@@ -551,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AcademyLearnCourseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/membership/verify/$token': {
+      id: '/membership/verify/$token'
+      path: '/verify/$token'
+      fullPath: '/membership/verify/$token'
+      preLoaderRoute: typeof MembershipVerifyTokenRouteImport
+      parentRoute: typeof MembershipRoute
+    }
   }
 }
 
@@ -564,6 +662,20 @@ const EventsRouteChildren: EventsRouteChildren = {
 
 const EventsRouteWithChildren =
   EventsRoute._addFileChildren(EventsRouteChildren)
+
+interface MembershipRouteChildren {
+  MembershipCardRoute: typeof MembershipCardRoute
+  MembershipVerifyTokenRoute: typeof MembershipVerifyTokenRoute
+}
+
+const MembershipRouteChildren: MembershipRouteChildren = {
+  MembershipCardRoute: MembershipCardRoute,
+  MembershipVerifyTokenRoute: MembershipVerifyTokenRoute,
+}
+
+const MembershipRouteWithChildren = MembershipRoute._addFileChildren(
+  MembershipRouteChildren,
+)
 
 interface NewsRouteChildren {
   NewsNewsIdRoute: typeof NewsNewsIdRoute
@@ -584,17 +696,20 @@ const rootRouteChildren: RootRouteChildren = {
   CouncilRoute: CouncilRoute,
   EventsRoute: EventsRouteWithChildren,
   ForumRoute: ForumRoute,
-  MembershipRoute: MembershipRoute,
+  MembershipRoute: MembershipRouteWithChildren,
   MoreRoute: MoreRoute,
   NewsRoute: NewsRouteWithChildren,
   OfficesRoute: OfficesRoute,
   PollsRoute: PollsRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   AcademyCourseIdRoute: AcademyCourseIdRoute,
+  AcademyExamsRoute: AcademyExamsRoute,
   AcademyInstructorRoute: AcademyInstructorRoute,
   AcademyMyRoute: AcademyMyRoute,
   AcademyVerifyRoute: AcademyVerifyRoute,
   AdminMembershipRoute: AdminMembershipRoute,
+  AdminSecurityRoute: AdminSecurityRoute,
+  AdminSecurityEventsRoute: AdminSecurityEventsRoute,
   MeetingsMeetingIdRoute: MeetingsMeetingIdRoute,
   AcademyIndexRoute: AcademyIndexRoute,
   MeetingsIndexRoute: MeetingsIndexRoute,

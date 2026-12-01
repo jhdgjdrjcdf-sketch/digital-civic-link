@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import DigitalMembershipCard from "@/components/DigitalMembershipCard";
+import DigitalMembershipCard from "@/components/DMembershipCard";
 
 export const Route = createFileRoute("/membership/card")({
   component: MembershipCardPage,
