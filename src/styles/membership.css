@@ -764,3 +764,6 @@
     margin-inline-start: 50px;
   }
 }
+@keyframes id-scan { 0%,100% { top: 8%; } 50% { top: 90%; } }
+.id-scan-line { animation: id-scan 2.4s ease-in-out infinite; box-shadow: 0 0 12px currentColor; }
+@media (prefers-reduced-motion: reduce) { .id-scan-line { animation: none; top: 50%; } }
