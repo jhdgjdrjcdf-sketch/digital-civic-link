@@ -10,7 +10,6 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::{
-    access_gateway,
     auth,
     error::AppError,
     security_audit,

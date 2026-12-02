@@ -13,6 +13,7 @@ mod audit_engine;
 mod retention_engine;
 mod incident_monitor;
 mod routes;
+#[path = "../security-engine/security_engine.rs"]
 mod security_engine;
 mod honeypot;
 mod security_center;

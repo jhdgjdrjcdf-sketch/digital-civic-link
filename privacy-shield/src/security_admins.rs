@@ -9,7 +9,6 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::{
-    access_gateway,
     auth,
     error::AppError,
     state::AppState,
@@ -36,6 +35,7 @@ pub struct UpdateAdminStatusResponse {
 async fn authorize(
     state: &AppState,
     headers: &HeaderMap,
+    permission: &str,
 ) -> Result<auth::AuthUser, AppError> {
     let user = auth::authenticate(state, headers).await?;
 

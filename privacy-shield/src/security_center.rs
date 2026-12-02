@@ -11,7 +11,6 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::{
-    access_gateway,
     auth,
     error::AppError,
     security_audit,
@@ -39,17 +38,6 @@ use crate::{
         60,
         60,
     ).await?;
-
-    Ok(user)
-}
-    state
-        .rate_limiter
-        .check(
-            &format!("security-admin:{}", user.id),
-            60,
-            60,
-        )
-        .await?;
 
     Ok(user)
 }
@@ -182,7 +170,7 @@ pub async fn acknowledge(
     Path(event_id): Path<Uuid>,
 ) -> Result<Json<AcknowledgeResponse>, AppError> {
    
-  let _user = authorize(
+  let user = authorize(
     &state,
     &headers,
     "security.events.view",
