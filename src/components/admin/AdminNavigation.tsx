@@ -1,9 +1,5 @@
-
-import {
-  LayoutDashboard,
-  ShieldCheck,
-  LockKeyhole,
-} from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { LayoutDashboard, ShieldCheck, LockKeyhole } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { ADMIN_GROUPS, type Section } from "@/lib/admin-sections";
@@ -95,32 +91,23 @@ export function AdminNavigation({
 
     const className = cn(
       "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
-      selected
-        ? "bg-primary text-primary-foreground"
-        : "text-foreground hover:bg-secondary",
+      selected ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-secondary",
     );
 
     const content = (
       <>
         {selected && (
-          <span
-            aria-hidden
-            className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent"
-          />
+          <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />
         )}
 
         <Icon className="size-4 shrink-0" />
 
         <span className="min-w-0">
-          <span className="text-arabic block truncate text-sm font-semibold">
-            {item.label}
-          </span>
+          <span className="text-arabic block truncate text-sm font-semibold">{item.label}</span>
           <span
             className={cn(
               "block truncate text-[11px]",
-              selected
-                ? "text-primary-foreground/70"
-                : "text-muted-foreground",
+              selected ? "text-primary-foreground/70" : "text-muted-foreground",
             )}
           >
             {item.sub}
@@ -131,14 +118,14 @@ export function AdminNavigation({
 
     if (item.id === "security") {
       return (
-        <a
+        <Link
           key={item.id}
-          href="/admin/security"
+          to="/admin/security"
           aria-current={selected ? "page" : undefined}
           className={className}
         >
           {content}
-        </a>
+        </Link>
       );
     }
 
@@ -161,12 +148,7 @@ export function AdminNavigation({
         <ul className="flex w-max items-center gap-1.5">
           {groups.map((group, index) => (
             <li key={group.id} className="flex items-center gap-1.5">
-              {index > 0 && (
-                <span
-                  aria-hidden
-                  className="mx-1 h-5 w-px bg-border"
-                />
-              )}
+              {index > 0 && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
 
               {group.items.map((item) => {
                 const Icon = item.icon;
@@ -174,21 +156,20 @@ export function AdminNavigation({
 
                 if (item.id === "security") {
                   return (
-                    <li key={item.id}>
-                      <a
-                        href="/admin/security"
-                        aria-current={selected ? "page" : undefined}
-                        className={cn(
-                          "text-arabic flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition-colors",
-                          selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-card text-foreground",
-                        )}
-                      >
-                        <Icon className="size-3.5" />
-                        {item.label}
-                      </a>
-                    </li>
+                    <Link
+                      key={item.id}
+                      to="/admin/security"
+                      aria-current={selected ? "page" : undefined}
+                      className={cn(
+                        "text-arabic flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition-colors",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-foreground",
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                      {item.label}
+                    </Link>
                   );
                 }
 
@@ -219,10 +200,8 @@ export function AdminNavigation({
         {groups.map((group) => (
           <div key={group.id}>
             <p className="px-2 pb-1 text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-              <span className="text-arabic normal-case tracking-normal">
-                {group.label}
-              </span>{" "}
-              · {group.sub}
+              <span className="text-arabic normal-case tracking-normal">{group.label}</span> ·{" "}
+              {group.sub}
             </p>
 
             <ul className="space-y-0.5">

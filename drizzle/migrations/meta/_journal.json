@@ -43,6 +43,20 @@
       "when": 1793664463168,
       "tag": "0005_academy_staff_read_media",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796171591910,
+      "tag": "0006_allow_users_to_read_assigned_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796171648326,
+      "tag": "0007_allow_authenticated_role_checks",
+      "breakpoints": true
     }
   ]
 }
