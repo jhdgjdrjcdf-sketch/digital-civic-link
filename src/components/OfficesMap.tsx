@@ -152,10 +152,16 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
         attributionControl: true,
       });
       L.control.zoom({ position: "topright" }).addTo(map);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "&copy; OpenStreetMap contributors",
-      }).addTo(map);
+      L.tileLayer(
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  {
+    maxZoom: 19,
+    attribution: "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics",
+    keepBuffer: 4,
+    updateWhenIdle: true,
+    updateWhenZooming: false,
+  }
+).addTo(map);
       layerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
       map.on("zoomend", render);
