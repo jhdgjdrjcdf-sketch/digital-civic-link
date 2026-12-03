@@ -782,3 +782,472 @@
   }
 }
 
+
+
+/* ==========================================
+   PHASE 04 — EDITORIAL NEWS EXPERIENCE
+   Digital Civic Link
+========================================== */
+
+/* News Layout */
+
+.home-glass .home-news-layout {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 18px;
+  align-items: stretch;
+}
+
+/* Featured News */
+
+.home-glass .home-featured-news {
+  position: relative;
+  min-height: 370px;
+  padding: clamp(22px, 3vw, 34px);
+  overflow: hidden;
+  border-radius: 23px;
+  background:
+    radial-gradient(
+      circle at 85% 10%,
+      rgba(78, 151, 108, 0.17),
+      transparent 45%
+    ),
+    linear-gradient(
+      145deg,
+      rgba(35, 67, 52, 0.82),
+      rgba(12, 35, 26, 0.96)
+    );
+  border: 1px solid rgba(215, 189, 128, 0.2);
+  transition:
+    transform 250ms ease,
+    border-color 250ms ease,
+    box-shadow 250ms ease;
+}
+
+.home-glass .home-featured-news::after {
+  content: "";
+  position: absolute;
+  bottom: -95px;
+  left: -55px;
+  width: 230px;
+  height: 230px;
+  border: 1px solid rgba(215, 189, 128, 0.09);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.home-glass .home-featured-news:hover {
+  transform: translateY(-4px);
+  border-color: rgba(215, 189, 128, 0.4);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.18);
+}
+
+.home-glass .home-featured-news-top {
+  position: relative;
+  z-index: 1;
+  align-items: center;
+}
+
+.home-glass .home-featured-tag {
+  color: #e0c68e;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.home-glass .home-featured-news-content {
+  position: relative;
+  z-index: 1;
+  margin-top: 40px;
+}
+
+.home-glass .home-featured-news-content h3 {
+  max-width: 680px;
+  font-family: "Alexandria", sans-serif;
+  font-size: clamp(21px, 2.6vw, 30px);
+  font-weight: 600;
+  line-height: 1.8;
+  text-wrap: balance;
+}
+
+.home-glass .home-featured-news-content > p {
+  max-width: 580px;
+  margin-top: 15px;
+  font-family: "IBM Plex Sans Arabic", sans-serif;
+  font-size: 13px;
+  line-height: 2.1;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.home-glass .home-news-meta {
+  margin-top: 21px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 11px;
+}
+
+.home-glass .home-news-read {
+  position: relative;
+  z-index: 1;
+  margin-top: 26px;
+  color: #dfc58f;
+  font-size: 12px;
+  font-weight: 600;
+  transition: gap 200ms ease;
+}
+
+/* News List */
+
+.home-glass .home-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.home-glass .home-news-item {
+  position: relative;
+  flex: 1;
+  min-height: 105px;
+  padding: 18px;
+  grid-template-columns: 43px minmax(0, 1fr) 18px;
+  gap: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(215, 189, 128, 0.12);
+  transition:
+    transform 220ms ease,
+    background 220ms ease,
+    border-color 220ms ease;
+}
+
+.home-glass .home-news-item:hover {
+  transform: translateX(-4px);
+  background: rgba(47, 103, 73, 0.16);
+  border-color: rgba(215, 189, 128, 0.3);
+}
+
+.home-glass .home-news-item-icon {
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  background: rgba(56, 132, 91, 0.17);
+  border: 1px solid rgba(98, 178, 130, 0.18);
+  color: #83c7a0;
+}
+
+.home-glass .home-news-category {
+  color: #82c5a0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.home-glass .home-news-item h3 {
+  margin-top: 6px;
+  font-family: "Alexandria", sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.9;
+}
+
+.home-glass .home-news-item p {
+  margin-top: 7px;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.home-glass .home-news-item-arrow {
+  color: #d4bd8d;
+  transition: transform 200ms ease;
+}
+
+.home-glass .home-news-item:hover
+.home-news-item-arrow {
+  transform: translate(-3px, -3px);
+}
+
+/* ==========================================
+   PHASE 04 — EVENTS EXPERIENCE
+========================================== */
+
+.home-glass .home-events-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.home-glass .home-event-card {
+  position: relative;
+  min-height: 230px;
+  padding: 23px;
+  overflow: hidden;
+  border-radius: 20px;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(31, 65, 49, 0.62),
+      rgba(12, 34, 25, 0.94)
+    );
+  border: 1px solid rgba(215, 189, 128, 0.14);
+  transition:
+    transform 240ms ease,
+    border-color 240ms ease,
+    box-shadow 240ms ease;
+}
+
+.home-glass .home-event-card::after {
+  content: "";
+  position: absolute;
+  top: -65px;
+  left: -65px;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: rgba(72, 150, 103, 0.09);
+  filter: blur(25px);
+  pointer-events: none;
+}
+
+.home-glass .home-event-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(215, 189, 128, 0.36);
+  box-shadow: 0 17px 38px rgba(0, 0, 0, 0.15);
+}
+
+.home-glass .home-event-icon {
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: rgba(51, 130, 88, 0.2);
+  border: 1px solid rgba(102, 184, 133, 0.2);
+  color: #83c6a0;
+}
+
+.home-glass .home-event-badge {
+  top: 23px;
+  left: 20px;
+  border-radius: 20px;
+  background: rgba(215, 189, 128, 0.13);
+  color: #e1ca98;
+  border: 1px solid rgba(215, 189, 128, 0.19);
+}
+
+.home-glass .home-event-card h3 {
+  position: relative;
+  z-index: 1;
+  margin-top: 23px;
+  font-family: "Alexandria", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.9;
+}
+
+.home-glass .home-event-card p {
+  position: relative;
+  z-index: 1;
+  margin-top: 11px;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.home-glass .home-event-card p svg {
+  color: #d9bf87;
+}
+
+/* ==========================================
+   PHASE 04 — COMMUNITY POLL
+========================================== */
+
+.home-glass .home-poll-card {
+  position: relative;
+  padding: 26px;
+  overflow: hidden;
+  border-radius: 21px;
+  background:
+    linear-gradient(
+      110deg,
+      rgba(30, 75, 52, 0.55),
+      rgba(12, 35, 26, 0.95)
+    );
+  border: 1px solid rgba(215, 189, 128, 0.2);
+  transition:
+    transform 220ms ease,
+    border-color 220ms ease;
+}
+
+.home-glass .home-poll-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(215, 189, 128, 0.4);
+}
+
+.home-glass .home-poll-icon {
+  width: 58px;
+  height: 58px;
+  border-radius: 17px;
+  background: rgba(66, 145, 101, 0.2);
+  color: #8acba7;
+}
+
+.home-glass .home-poll-content > span {
+  color: #8acba7;
+  font-weight: 600;
+}
+
+.home-glass .home-poll-content h3 {
+  font-family: "Alexandria", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.9;
+}
+
+.home-glass .home-poll-action {
+  border-color: rgba(215, 189, 128, 0.22);
+  color: #dfc58f;
+  transition: transform 200ms ease;
+}
+
+.home-glass .home-poll-card:hover .home-poll-action {
+  transform: translate(-3px, -3px);
+}
+
+/* ==========================================
+   PHASE 04 — MISSION SECTION
+========================================== */
+
+.home-glass .home-mission {
+  position: relative;
+  margin-top: 55px;
+  padding: clamp(30px, 5vw, 55px);
+  border-radius: 25px;
+  border: 1px solid rgba(215, 189, 128, 0.22);
+  background:
+    radial-gradient(
+      ellipse at 85% 10%,
+      rgba(83, 155, 108, 0.2),
+      transparent 35rem
+    ),
+    linear-gradient(
+      120deg,
+      #0b2d21,
+      #123d2d 65%,
+      #174735
+    );
+}
+
+.home-glass .home-mission-content {
+  max-width: 720px;
+}
+
+.home-glass .home-mission h2 {
+  margin-top: 13px;
+  font-family: "Alexandria", sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+}
+
+.home-glass .home-mission p {
+  max-width: 650px;
+  margin-top: 15px;
+  font-family: "IBM Plex Sans Arabic", sans-serif;
+  font-size: 14px;
+  line-height: 2.2;
+}
+
+.home-glass .home-mission-slogan {
+  margin-top: 24px;
+  font-family: "Alexandria", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ==========================================
+   PHASE 04 — RESPONSIVE
+========================================== */
+
+@media (max-width: 900px) {
+  .home-glass .home-news-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .home-glass .home-featured-news {
+    min-height: 310px;
+  }
+
+  .home-glass .home-events-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .home-glass .home-news-layout {
+    gap: 12px;
+  }
+
+  .home-glass .home-featured-news {
+    min-height: 320px;
+    padding: 21px;
+  }
+
+  .home-glass .home-featured-news-content {
+    margin-top: 28px;
+  }
+
+  .home-glass .home-featured-news-content h3 {
+    font-size: 20px;
+    line-height: 1.9;
+  }
+
+  .home-glass .home-news-item {
+    min-height: 94px;
+    padding: 13px;
+  }
+
+  .home-glass .home-events-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .home-glass .home-event-card {
+    min-height: 190px;
+    padding: 19px;
+  }
+
+  .home-glass .home-poll-card {
+    padding: 17px;
+    gap: 12px;
+  }
+
+  .home-glass .home-poll-icon {
+    width: 45px;
+    height: 45px;
+  }
+
+  .home-glass .home-poll-content h3 {
+    font-size: 13px;
+  }
+
+  .home-glass .home-mission {
+    margin-top: 38px;
+    padding: 25px 20px;
+  }
+
+  .home-glass .home-mission h2 {
+    font-size: 25px;
+  }
+
+  .home-glass .home-mission p {
+    font-size: 12px;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  .home-glass .home-featured-news,
+  .home-glass .home-news-item,
+  .home-glass .home-event-card,
+  .home-glass .home-poll-card {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+
