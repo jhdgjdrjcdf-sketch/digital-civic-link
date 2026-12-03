@@ -271,14 +271,30 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
   }, [userPosition, ready]);
 
   return (
+  <div
+    className={cnMapWrapper(className)}
+  >
     <div
       ref={containerRef}
       dir="ltr"
       role="application"
-      aria-label="Map of offices and candidates"
-      className={className ?? "h-[360px] w-full"}
+      aria-label="خريطة المكاتب والمرشحين"
+      className="h-full w-full"
     />
-  );
+
+    <button
+      type="button"
+      onClick={fitAll}
+      disabled={!ready || pins.length === 0}
+      aria-label="إظهار جميع المواقع"
+      title="إظهار جميع المواقع"
+      className="atlas-reset-map"
+    >
+      <span aria-hidden="true">⌖</span>
+      <span>عرض الكل</span>
+    </button>
+  </div>
+);
 }
 
 export default OfficesMap;
