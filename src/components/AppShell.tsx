@@ -122,6 +122,7 @@ export function useOnlineStatus() {
   return online;
 }
 
+
 export function AppShell({
   children,
   title,
@@ -130,6 +131,8 @@ export function AppShell({
   themeClassName,
   wide,
   flush,
+  hideHeader = false,
+  hideBottomNav = false,
 }: {
   children: ReactNode;
   title?: string;
@@ -141,7 +144,10 @@ export function AppShell({
   wide?: boolean;
   /** Remove the main content padding so a page can render edge-to-edge. */
   flush?: boolean;
+  hideHeader?: boolean;
+  hideBottomNav?: boolean;
 }) {
+
   const pathname = useRouterState({
     select: (s) => s.location.pathname,
   });
@@ -161,7 +167,9 @@ export function AppShell({
           wide && "lg:w-full",
         )}
       >
-        <header className="surface-navy sticky top-0 z-30 px-5 pt-5 pb-4">
+        <{!hideHeader && (
+  // ضع عنصر header الحالي بالكامل هنا دون تغيير محتوياته
+)}
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[11px] tracking-[0.22em] text-primary-foreground/60 uppercase">
@@ -242,7 +250,9 @@ export function AppShell({
           {children}
         </main>
 
-        <nav className="fixed inset-x-0 bottom-0 z-40 w-full border-t border-border bg-card/95 backdrop-blur">
+        <{!hideBottomNav && (
+  // ضع عنصر nav الحالي بالكامل هنا دون تغيير محتوياته
+)}
           <ul className="grid grid-cols-5">
             {TABS.map((tab) => {
               const active =
