@@ -1251,3 +1251,714 @@
 }
 
 
+/* ==========================================
+   PHASE 05 — ADVANCED MOTION SYSTEM
+   Digital Civic Link
+========================================== */
+
+/* 01. Global Motion Variables */
+
+.home-glass {
+  --motion-fast: 160ms;
+  --motion-normal: 260ms;
+  --motion-slow: 420ms;
+
+  --motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --motion-soft: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 02. Interactive Cards */
+
+.home-glass .home-glass-card,
+.home-glass .home-quick-card,
+.home-glass .home-event-card,
+.home-glass .home-featured-news,
+.home-glass .home-poll-card {
+  transition:
+    transform var(--motion-normal) var(--motion-ease),
+    border-color var(--motion-normal) ease,
+    box-shadow var(--motion-normal) ease,
+    background-color var(--motion-normal) ease;
+}
+
+/* 03. Button Interactions */
+
+.home-glass button,
+.home-glass .home-primary-button,
+.home-glass .home-glass-button {
+  transition:
+    transform var(--motion-fast) var(--motion-soft),
+    box-shadow var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
+}
+
+.home-glass button:active,
+.home-glass .home-primary-button:active,
+.home-glass .home-glass-button:active {
+  transform: scale(0.97);
+}
+
+/* 04. Image Interactions */
+
+.home-glass img {
+  transition:
+    transform 600ms var(--motion-soft),
+    filter 400ms ease;
+}
+
+.home-glass .home-featured-news:hover img,
+.home-glass .home-event-card:hover img {
+  transform: scale(1.035);
+}
+
+/* 05. News Hover */
+
+.home-glass .home-news-item {
+  transition:
+    transform 220ms var(--motion-soft),
+    background 220ms ease,
+    border-color 220ms ease;
+}
+
+.home-glass .home-news-item:hover {
+  transform: translateX(-4px);
+}
+
+/* 06. Icons Micro Interactions */
+
+.home-glass .home-icon-wrap,
+.home-glass .home-news-item-icon,
+.home-glass .home-event-icon,
+.home-glass .home-poll-icon {
+  transition:
+    transform 260ms var(--motion-soft),
+    background-color 260ms ease,
+    border-color 260ms ease;
+}
+
+.home-glass .home-quick-card:hover .home-icon-wrap,
+.home-glass .home-event-card:hover .home-event-icon {
+  transform: translateY(-3px) scale(1.06);
+}
+
+/* 07. Link Interactions */
+
+.home-glass .home-view-all,
+.home-glass .home-news-read {
+  transition:
+    color 200ms ease,
+    gap 200ms ease,
+    transform 200ms ease;
+}
+
+/* 08. Hero Image */
+
+.home-glass .home-hero-image {
+  transition:
+    transform 900ms var(--motion-soft),
+    filter 600ms ease;
+}
+
+.home-glass .home-hero:hover .home-hero-image {
+  filter: saturate(1.06);
+}
+
+/* 09. Focus Accessibility */
+
+.home-glass :where(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #dfc58f;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+
+/* 10. Optional Scroll Reveal
+   Progressive enhancement only.
+*/
+
+@supports (animation-timeline: view()) {
+  .home-glass .home-section {
+    animation: dcl-section-reveal 650ms var(--motion-soft) both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 22%;
+  }
+
+  @keyframes dcl-section-reveal {
+    from {
+      opacity: 0.65;
+      transform: translateY(18px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* 11. Loading Skeleton Utility */
+
+.home-glass .dcl-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgba(130, 160, 140, 0.12);
+  border-radius: 10px;
+}
+
+.home-glass .dcl-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255,255,255,0.10),
+    transparent
+  );
+  animation: dcl-skeleton-loading 1.5s infinite;
+}
+
+@keyframes dcl-skeleton-loading {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* 12. Reduced Motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .home-glass *,
+  .home-glass *::before,
+  .home-glass *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .home-glass .home-hero:hover .home-hero-image,
+  .home-glass .home-quick-card:hover,
+  .home-glass .home-event-card:hover,
+  .home-glass .home-news-item:hover {
+    transform: none !important;
+  }
+}
+
+/* 13. Mobile Motion Optimization */
+
+@media (max-width: 600px) {
+  .home-glass .home-quick-card:hover,
+  .home-glass .home-event-card:hover,
+  .home-glass .home-featured-news:hover {
+    transform: none;
+  }
+
+  .home-glass .home-news-item:hover {
+    transform: none;
+  }
+
+  .home-glass .home-hero-image {
+    transition-duration: 500ms;
+  }
+}
+
+
+/* ==========================================
+   PHASE 05.2 — PREMIUM BUTTON EXPERIENCE
+========================================== */
+
+.home-glass .home-primary-button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.home-glass .home-primary-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255,255,255,0.32) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 650ms ease;
+}
+
+.home-glass .home-primary-button:hover::before {
+  transform: translateX(120%);
+}
+
+.home-glass .home-glass-button:hover {
+  border-color: rgba(215,189,128,0.55);
+  background: rgba(255,255,255,0.12);
+}
+
+.home-glass :where(button, a) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+
+/* ==========================================
+   PHASE 05.3 — NAVIGATION POLISH
+========================================== */
+
+.home-glass nav a {
+  transition:
+    color 200ms ease,
+    background-color 200ms ease,
+    border-color 200ms ease;
+}
+
+.home-glass nav a:hover {
+  color: #d9bf87;
+}
+
+.home-glass nav a:focus-visible {
+  outline: 2px solid #d9bf87;
+  outline-offset: 4px;
+}
+
+/* Smooth page scrolling */
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+
+
+/* =====================================================
+   11. Accessibility, Performance & Responsive Audit
+===================================================== */
+
+/* Clear keyboard navigation */
+.home-glass :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #e0c58b;
+  outline-offset: 4px;
+  border-radius: 8px;
+  scroll-margin-block: 100px;
+}
+
+/* Comfortable touch targets */
+.home-glass :where(.home-primary-button, .home-glass-button, .home-view-all) {
+  min-height: 44px;
+}
+
+/* Prevent long Arabic and English text overflow */
+.home-glass :where(h1, h2, h3, p, a, span) {
+  overflow-wrap: anywhere;
+}
+
+/* Consistent Arabic text rendering */
+.home-glass {
+  text-rendering: optimizeLegibility;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Avoid accidental horizontal scrolling */
+.home-glass {
+  width: 100%;
+  min-width: 0;
+}
+
+.home-glass img {
+  max-width: 100%;
+}
+
+/* Better keyboard and touch interaction */
+.home-glass a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Tablet layout */
+@media (max-width: 900px) {
+  .home-glass .home-hero-copy {
+    max-width: 100%;
+  }
+
+  .home-glass .home-links-grid,
+  .home-glass .home-events-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Small mobile screens */
+@media (max-width: 480px) {
+  .home-glass .home-links-grid,
+  .home-glass .home-events-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-glass .home-hero-actions {
+    flex-wrap: wrap;
+  }
+
+  .home-glass .home-hero-actions > a {
+    justify-content: center;
+  }
+
+  .home-glass .home-section-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .home-glass .home-section-description {
+    max-width: 100%;
+  }
+}
+
+/* High contrast preference */
+@media (prefers-contrast: more) {
+  .home-glass .home-section-description,
+  .home-glass .home-card-copy p,
+  .home-glass .home-news-item p {
+    color: #333;
+  }
+
+  .home-glass .home-glass-card {
+    border: 2px solid currentColor;
+  }
+}
+
+/* Windows high contrast mode */
+@media (forced-colors: active) {
+  .home-glass a:focus-visible,
+  .home-glass button:focus-visible {
+    outline: 2px solid Highlight;
+  }
+
+  .home-glass .home-primary-button,
+  .home-glass .home-glass-button {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* Respect user motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .home-glass *,
+  .home-glass *::before,
+  .home-glass *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* =====================================================
+   12. Premium Micro-interactions
+   Digital Civic Link Homepage
+===================================================== */
+
+/* Shared card interaction */
+.home-glass .home-glass-card {
+  position: relative;
+  isolation: isolate;
+  transition:
+    transform 240ms cubic-bezier(.2, .7, .2, 1),
+    box-shadow 240ms ease,
+    border-color 240ms ease,
+    background-color 240ms ease;
+}
+
+/* Quick navigation cards */
+.home-glass .home-quick-card {
+  overflow: hidden;
+}
+
+.home-glass .home-quick-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    135deg,
+    rgba(215, 189, 128, 0.12),
+    transparent 65%
+  );
+  transition: opacity 240ms ease;
+}
+
+.home-glass .home-quick-card:hover::before {
+  opacity: 1;
+}
+
+.home-glass .home-quick-card:hover {
+  transform: translateY(-5px);
+  border-color: rgba(198, 169, 108, 0.65);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.12);
+}
+
+.home-glass .home-card-arrow {
+  transition: transform 220ms ease;
+}
+
+.home-glass .home-quick-card:hover .home-card-arrow {
+  transform: translateX(-4px);
+}
+
+/* News cards */
+.home-glass .home-featured-news:hover,
+.home-glass .home-news-item:hover {
+  transform: translateY(-3px);
+  border-color: rgba(198, 169, 108, 0.65);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.11);
+}
+
+.home-glass .home-news-item-arrow {
+  transition: transform 220ms ease;
+}
+
+.home-glass .home-news-item:hover .home-news-item-arrow {
+  transform: translate(-3px, -3px);
+}
+
+/* Events */
+.home-glass .home-event-card {
+  transition:
+    transform 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.home-glass .home-event-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.1);
+}
+
+/* Poll interaction */
+.home-glass .home-poll-card {
+  transition:
+    transform 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.home-glass .home-poll-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(198, 169, 108, 0.7);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.12);
+}
+
+.home-glass .home-poll-action {
+  transition: transform 220ms ease;
+}
+
+.home-glass .home-poll-card:hover .home-poll-action {
+  transform: translate(-3px, -3px);
+}
+
+/* Hero buttons */
+.home-glass .home-primary-button,
+.home-glass .home-glass-button {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease,
+    background-color 200ms ease;
+}
+
+.home-glass .home-primary-button:active,
+.home-glass .home-glass-button:active {
+  transform: scale(0.97);
+}
+
+/* Section links */
+.home-glass .home-view-all {
+  transition:
+    color 200ms ease,
+    gap 200ms ease;
+}
+
+.home-glass .home-view-all:hover {
+  gap: 10px;
+}
+
+/* Mission section */
+.home-glass .home-mission {
+  overflow: hidden;
+}
+
+.home-glass .home-mission-decoration {
+  transition:
+    transform 600ms ease,
+    opacity 600ms ease;
+}
+
+.home-glass .home-mission:hover .home-mission-decoration {
+  transform: rotate(-6deg) scale(1.04);
+  opacity: 0.85;
+}
+
+/* Footer */
+.home-glass .home-footer {
+  transition: opacity 200ms ease;
+}
+
+/* Mobile: avoid hover-only effects */
+@media (hover: none) {
+  .home-glass .home-glass-card:hover,
+  .home-glass .home-event-card:hover,
+  .home-glass .home-poll-card:hover {
+    transform: none;
+  }
+
+  .home-glass .home-quick-card:hover::before {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .home-glass .home-glass-card,
+  .home-glass .home-quick-card::before,
+  .home-glass .home-card-arrow,
+  .home-glass .home-news-item-arrow,
+  .home-glass .home-poll-action,
+  .home-glass .home-mission-decoration {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+
+/* =====================================================
+   13. Homepage Priority Intelligence
+===================================================== */
+
+.home-glass .home-priority {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.75fr) minmax(0, 1.8fr);
+  gap: 22px;
+  align-items: center;
+  margin-top: 28px;
+  padding: 22px;
+  border: 1px solid rgba(198, 169, 108, 0.28);
+  border-radius: 20px;
+  background:
+    linear-gradient(
+      120deg,
+      rgba(23, 107, 77, 0.07),
+      rgba(215, 189, 128, 0.08)
+    );
+}
+
+.home-glass .home-priority-heading h2 {
+  margin-top: 8px;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.7;
+}
+
+.home-glass .home-priority-heading p {
+  margin-top: 5px;
+  color: var(--hg-muted, #777);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.home-glass .home-priority-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-glass .home-priority-item {
+  display: flex;
+  min-width: 0;
+  min-height: 82px;
+  align-items: center;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid rgba(198, 169, 108, 0.2);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.75);
+  color: #173b2d;
+  text-decoration: none;
+  transition:
+    transform 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.home-glass .home-priority-item:hover {
+  transform: translateY(-3px);
+  border-color: rgba(198, 169, 108, 0.75);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.07);
+}
+
+.home-glass .home-priority-number {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border-radius: 10px;
+  background: #173b2d;
+  color: #e5d2a5;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.home-glass .home-priority-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.home-glass .home-priority-copy strong {
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.home-glass .home-priority-copy small {
+  color: #6b756f;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.home-glass .home-priority-item > svg {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 900px) {
+  .home-glass .home-priority {
+    grid-template-columns: 1fr;
+  }
+
+  .home-glass .home-priority-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .home-glass .home-priority {
+    padding: 16px;
+  }
+
+  .home-glass .home-priority-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-glass .home-priority-item {
+    transition: none;
+  }
+}
+
+
