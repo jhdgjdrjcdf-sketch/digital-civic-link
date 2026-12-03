@@ -257,24 +257,46 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
     focusSelected();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, ready]);
-
+  
   // User location marker.
   useEffect(() => {
     const L = LRef.current;
     const layer = userLayerRef.current;
+
     if (!ready || !L || !layer) return;
+
     layer.clearLayers();
+
     if (!userPosition) return;
-    L.marker([userPosition.lat, userPosition.lng], {
-      icon: L.divIcon({ className: "", html: `<span class="office-user-marker"></span>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
-      zIndexOffset: 2000,
-    })
-      ..bindTooltip("موقعك الحالي", {
-  direction: "top",
-  offset: [0, -10],
-}) })
-      .addTo(layer);
+
+    const marker = L.marker(
+      [userPosition.lat, userPosition.lng],
+      {
+        icon: L.divIcon({
+          className: "atlas-user-pin-shell",
+          html: `
+            <span class="atlas-user-pin">
+              <span class="atlas-user-pin-pulse"></span>
+              <span class="atlas-user-pin-dot"></span>
+            </span>
+          `,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        }),
+        zIndexOffset: 2000,
+        keyboard: true,
+        title: "موقعك الحالي",
+      }
+    );
+
+    marker.bindTooltip("موقعك الحالي", {
+      direction: "top",
+      offset: [0, -14],
+    });
+
+    marker.addTo(layer);
   }, [userPosition, ready]);
+
 
   return (
   <div
