@@ -722,32 +722,7 @@ function DirectoryPage() {
   className="atlas-toolbar space-y-3"
 >
 
-          {/* SEARCH */}
-
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
-
-            <Input
-              value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
-              placeholder="Search name, governorate, district or office"
-              aria-label="Search the directory"
-              className="h-12 rounded-2xl border-border bg-card ps-10 pe-10 shadow-[var(--shadow-soft)]"
-            />
-
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="Clear search"
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-2 text-muted-foreground hover:bg-muted"
-              >
-                <X className="size-4" />
-              </button>
-            ) : null}
-          </div>
+    
 
           {/* FILTERS AND VIEW SWITCHER */}
 
