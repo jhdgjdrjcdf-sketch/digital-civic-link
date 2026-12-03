@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import heroImage from "@/assets/hero-new.jpg";
-
+import "@/homepage-refinement.css";
 import { AppShell } from "@/components/AppShell";
 import {
   EmptyState,
@@ -207,7 +207,7 @@ function HomePage() {
   const openPoll = polls.data?.[0];
 
   return (
-    <AppShell flush>
+  <AppShell wide>
       <div className="home-glass" dir="rtl">
         <section className="home-hero">
           <img
