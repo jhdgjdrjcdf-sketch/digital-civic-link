@@ -17,6 +17,8 @@ import {
 
 import heroImage from "@/assets/hero-new.jpg";
 
+import "@/homepage-refinement.css";
+
 import { AppShell } from "@/components/AppShell";
 import {
   EmptyState,
