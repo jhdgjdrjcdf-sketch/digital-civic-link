@@ -4,15 +4,13 @@
    Scoped CSS — does not replace existing functionality
 ===================================================== */
 
-@import url("https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap");
 
 /* ------------------------------
    01. Typography & Main Container
 ------------------------------ */
 
-.home-glass {
-  --hg-font-body: "IBM Plex Sans Arabic", "Noto Sans Arabic", sans-serif;
-  --hg-font-display: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+--hg-font-body: "Noto Kufi Arabic", sans-serif;
+--hg-font-display: "Noto Kufi Arabic", sans-serif;
 
   font-family: var(--hg-font-body);
   max-width: 1440px;
