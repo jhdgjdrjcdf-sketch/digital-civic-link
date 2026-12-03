@@ -1,0 +1,507 @@
+
+/* =====================================================
+   DIGITAL CIVIC LINK — CIVIC ATLAS
+   Institutional Geographic Interface
+   Scoped exclusively to the offices directory
+===================================================== */
+
+.atlas-page {
+  --atlas-navy: #0B1F3A;
+  --atlas-green: #176B4D;
+  --atlas-ivory: #F4F6F2;
+  --atlas-brass: #C5A66A;
+  --atlas-muted: #68776F;
+  --atlas-line: rgba(11, 31, 58, 0.10);
+
+  --background: var(--atlas-ivory);
+  --foreground: var(--atlas-navy);
+  --card: #FFFFFF;
+  --card-foreground: var(--atlas-navy);
+  --popover: #FFFFFF;
+  --popover-foreground: var(--atlas-navy);
+  --primary: var(--atlas-navy);
+  --primary-foreground: #FFFFFF;
+  --primary-deep: #071629;
+  --secondary: #EAF0EB;
+  --secondary-foreground: var(--atlas-green);
+  --muted: #EDF1ED;
+  --muted-foreground: #637269;
+  --accent: var(--atlas-green);
+  --accent-foreground: #FFFFFF;
+  --border: var(--atlas-line);
+  --input: rgba(11, 31, 58, 0.15);
+  --ring: var(--atlas-green);
+
+  position: relative;
+  isolation: isolate;
+  color: var(--atlas-navy);
+  padding-bottom: 36px;
+  font-family: "Noto Kufi Arabic", sans-serif;
+}
+
+.atlas-page *,
+.atlas-page *::before,
+.atlas-page *::after {
+  box-sizing: border-box;
+}
+
+/* -------------------------
+   01. Introduction
+------------------------- */
+
+.atlas-intro {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 230px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  overflow: hidden;
+  padding: clamp(25px, 4vw, 48px);
+  border-radius: 25px;
+  background: var(--atlas-navy);
+  color: white;
+  box-shadow: 0 18px 45px rgba(11, 31, 58, 0.15);
+}
+
+.atlas-intro::before {
+  position: absolute;
+  z-index: -1;
+  top: -140px;
+  left: -80px;
+  width: 380px;
+  height: 380px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 50%;
+  content: "";
+}
+
+.atlas-intro::after {
+  position: absolute;
+  z-index: -1;
+  top: -90px;
+  left: -30px;
+  width: 270px;
+  height: 270px;
+  border: 1px solid rgba(197,166,106,.23);
+  border-radius: 50%;
+  content: "";
+}
+
+.atlas-intro-content {
+  max-width: 720px;
+}
+
+.atlas-intro-kicker {
+  display: inline-block;
+  margin-bottom: 15px;
+  color: #D8BD85;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+
+.atlas-intro h1 {
+  margin: 0;
+  color: #FFFFFF;
+  font-size: clamp(25px, 3vw, 37px);
+  font-weight: 800;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+
+.atlas-intro-content > p {
+  max-width: 600px;
+  margin-top: 12px;
+  color: rgba(255,255,255,.76);
+  font-size: 13px;
+  line-height: 2.1;
+}
+
+.atlas-intro-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.atlas-intro-stats span {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid rgba(255,255,255,.15);
+  border-radius: 999px;
+  background: rgba(255,255,255,.07);
+  color: #FFFFFF;
+  font-size: 11px;
+}
+
+.atlas-intro-stats svg {
+  color: #D8BD85;
+}
+
+.atlas-intro-mark {
+  display: grid;
+  min-width: 150px;
+  justify-items: center;
+  gap: 12px;
+  color: rgba(255,255,255,.18);
+}
+
+.atlas-intro-mark span {
+  color: #D8BD85;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .2em;
+}
+
+/* -------------------------
+   02. Search and filters
+------------------------- */
+
+.atlas-toolbar {
+  padding: 19px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 20px;
+  background: #FFFFFF;
+  box-shadow: 0 8px 26px rgba(11,31,58,.045);
+}
+
+.atlas-toolbar input {
+  min-height: 52px;
+  border-radius: 13px;
+  background: #F8FAF8;
+  font-size: 13px;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.atlas-toolbar input:focus-visible {
+  border-color: var(--atlas-green);
+  outline: 3px solid rgba(23,107,77,.12);
+  outline-offset: 1px;
+}
+
+.atlas-toolbar button,
+.atlas-toolbar select {
+  transition:
+    color .2s ease,
+    background-color .2s ease,
+    border-color .2s ease,
+    transform .2s ease;
+}
+
+.atlas-toolbar [aria-pressed="true"],
+.atlas-toolbar [aria-selected="true"] {
+  background: var(--atlas-navy);
+  color: white;
+  border-color: var(--atlas-navy);
+}
+
+.atlas-toolbar select {
+  min-height: 40px;
+  border-radius: 11px;
+  padding-inline: 12px;
+  background: #F8FAF8;
+  color: var(--atlas-navy);
+}
+
+.atlas-toolbar button:focus-visible,
+.atlas-toolbar select:focus-visible {
+  outline: 3px solid rgba(23,107,77,.35);
+  outline-offset: 3px;
+}
+
+/* -------------------------
+   03. Results layout
+------------------------- */
+
+.atlas-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.atlas-results {
+  min-width: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(23,107,77,.35) transparent;
+}
+
+.atlas-results > div {
+  animation: atlas-content-in .32s ease both;
+}
+
+.atlas-results .card-soft {
+  border: 1px solid var(--atlas-line);
+  border-radius: 19px;
+  background: #FFFFFF;
+  box-shadow: 0 8px 25px rgba(11,31,58,.055);
+}
+
+.atlas-results ul {
+  padding: 0;
+}
+
+.atlas-results li {
+  transition: transform .2s ease;
+}
+
+.atlas-results li:hover {
+  transform: translateY(-2px);
+}
+
+/* -------------------------
+   04. Map surface
+------------------------- */
+
+.atlas-map-frame {
+  border: 1px solid rgba(11,31,58,.14);
+  border-radius: 22px;
+  background: #E9EFEB;
+  box-shadow: 0 18px 45px rgba(11,31,58,.11);
+  isolation: isolate;
+}
+
+.atlas-map-frame .leaflet-container {
+  width: 100%;
+  height: clamp(540px, 72vh, 780px);
+  min-height: 500px;
+  background: #E8EEE9;
+  font-family: "Plus Jakarta Sans", sans-serif;
+}
+
+.atlas-map-frame .leaflet-control-zoom {
+  overflow: hidden;
+  border: 1px solid rgba(11,31,58,.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 5px 18px rgba(11,31,58,.12);
+}
+
+.atlas-map-frame .leaflet-control-zoom a {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 0;
+  background: #FFFFFF;
+  color: var(--atlas-navy);
+  font-weight: 700;
+}
+
+.atlas-map-frame .leaflet-control-zoom a:hover {
+  background: #EAF2EC;
+  color: var(--atlas-green);
+}
+
+.atlas-map-frame .leaflet-control-attribution {
+  padding: 3px 7px;
+  border-radius: 7px 0 0 0;
+  background: rgba(255,255,255,.88);
+  color: #53645B;
+  font-size: 9px;
+}
+
+.atlas-map-legend {
+  gap: 8px;
+}
+
+.atlas-map-legend span {
+  min-height: 35px;
+  padding: 8px 12px;
+  border: 1px solid rgba(11,31,58,.08);
+  border-radius: 10px;
+  background: rgba(255,255,255,.96);
+  color: var(--atlas-navy);
+  font-size: 10px;
+  box-shadow: 0 4px 12px rgba(11,31,58,.08);
+}
+
+/* -------------------------
+   05. Loading and empty states
+------------------------- */
+
+.atlas-page [class*="animate-atlas-rise"] {
+  animation: atlas-content-in .32s ease both;
+}
+
+.atlas-page button:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+@keyframes atlas-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* -------------------------
+   06. Dark mode
+------------------------- */
+
+.dark .atlas-page {
+  --background: #091626;
+  --foreground: #EDF3F0;
+  --card: #10243A;
+  --card-foreground: #EDF3F0;
+  --popover: #10243A;
+  --popover-foreground: #EDF3F0;
+  --primary: #176B4D;
+  --primary-foreground: #FFFFFF;
+  --secondary: #19352F;
+  --secondary-foreground: #C7E1D2;
+  --muted: #172B40;
+  --muted-foreground: #A6B8B0;
+  --accent: #176B4D;
+  --accent-foreground: #FFFFFF;
+  --border: rgba(255,255,255,.11);
+  --input: rgba(255,255,255,.16);
+  --ring: #55A983;
+
+  color: #EDF3F0;
+}
+
+.dark .atlas-toolbar,
+.dark .atlas-results .card-soft {
+  background: #10243A;
+  border-color: rgba(255,255,255,.1);
+}
+
+.dark .atlas-toolbar input,
+.dark .atlas-toolbar select {
+  background: #142C42;
+  color: #EDF3F0;
+}
+
+.dark .atlas-toolbar [aria-pressed="true"],
+.dark .atlas-toolbar [aria-selected="true"] {
+  background: #176B4D;
+  color: #FFFFFF;
+  border-color: #176B4D;
+}
+
+.dark .atlas-map-frame {
+  border-color: rgba(255,255,255,.13);
+}
+
+/* -------------------------
+   07. Tablet
+------------------------- */
+
+@media (max-width: 1023px) {
+  .atlas-layout {
+    display: block;
+  }
+
+  .atlas-map-frame {
+    margin-top: 12px;
+  }
+
+  .atlas-map-frame .leaflet-container {
+    height: 64vh;
+    min-height: 430px;
+  }
+
+  .atlas-results {
+    margin-bottom: 18px;
+  }
+}
+
+/* -------------------------
+   08. Mobile
+------------------------- */
+
+@media (max-width: 640px) {
+  .atlas-page {
+    padding-bottom: 22px;
+  }
+
+  .atlas-intro {
+    min-height: 0;
+    padding: 23px 19px;
+    border-radius: 0 0 21px 21px;
+  }
+
+  .atlas-intro h1 {
+    font-size: 24px;
+    line-height: 1.7;
+  }
+
+  .atlas-intro-content > p {
+    font-size: 11px;
+  }
+
+  .atlas-intro-mark {
+    display: none;
+  }
+
+  .atlas-intro-stats {
+    gap: 7px;
+    margin-top: 18px;
+  }
+
+  .atlas-intro-stats span {
+    min-height: 36px;
+    padding-inline: 10px;
+    font-size: 10px;
+  }
+
+  .atlas-toolbar {
+    margin-inline: 12px;
+    padding: 13px;
+    border-radius: 16px;
+  }
+
+  .atlas-toolbar input {
+    min-height: 49px;
+    font-size: 12px;
+  }
+
+  .atlas-map-frame {
+    margin-inline: 0;
+    border-radius: 17px;
+  }
+
+  .atlas-map-frame .leaflet-container {
+    height: 62svh;
+    min-height: 390px;
+    max-height: 620px;
+  }
+
+  .atlas-map-legend {
+    max-width: calc(100% - 12px);
+    flex-wrap: wrap;
+  }
+
+  .atlas-map-legend span {
+    min-height: 32px;
+    padding: 7px 9px;
+    font-size: 9px;
+  }
+}
+
+/* -------------------------
+   09. Motion accessibility
+------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-page *,
+  .atlas-page *::before,
+  .atlas-page *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
