@@ -504,3 +504,230 @@
     transition: none !important;
   }
 }
+
+
+/* ==========================================
+   DIGITAL CIVIC LINK — PREMIUM MAP MARKERS
+========================================== */
+
+.atlas-map-wrapper {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.atlas-map-frame .leaflet-container {
+  background: #071F1B;
+  cursor: grab;
+}
+
+.atlas-map-frame .leaflet-container:active {
+  cursor: grabbing;
+}
+
+/* Office marker */
+
+.atlas-pin-shell {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.atlas-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  color: #FFFFFF;
+  background: linear-gradient(
+    145deg,
+    #00D99A,
+    #087A54 72%
+  );
+  border: 2px solid rgba(255,255,255,.95);
+  border-radius: 50% 50% 50% 8px;
+  transform: rotate(-45deg);
+  box-shadow:
+    0 0 0 5px rgba(0,217,154,.16),
+    0 0 22px rgba(0,217,154,.65),
+    0 8px 18px rgba(0,0,0,.35);
+  transition:
+    transform .25s ease,
+    box-shadow .25s ease;
+}
+
+.atlas-pin svg {
+  transform: rotate(45deg);
+}
+
+.atlas-pin.is-active {
+  transform: rotate(-45deg) scale(1.2);
+  box-shadow:
+    0 0 0 8px rgba(0,217,154,.20),
+    0 0 30px rgba(0,217,154,.9);
+  animation: atlas-marker-active 1.8s ease-in-out infinite;
+}
+
+/* Candidate marker */
+
+.atlas-pin-candidate {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  transform: none;
+  background: linear-gradient(
+    145deg,
+    #0B1F3A,
+    #176B4D
+  );
+  border: 2px solid #00D99A;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* Cluster marker */
+
+.atlas-cluster {
+  display: flex;
+  width: 52px;
+  height: 52px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  background: linear-gradient(
+    145deg,
+    #00D99A,
+    #075D43
+  );
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 5px rgba(0,217,154,.15),
+    0 0 22px rgba(0,217,154,.45);
+}
+
+.atlas-cluster b {
+  font-size: 15px;
+  line-height: 1.1;
+}
+
+.atlas-cluster small {
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* User location */
+
+.atlas-user-pin-shell {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.atlas-user-pin {
+  position: relative;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+}
+
+.atlas-user-pin-dot {
+  position: relative;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #00D99A;
+  box-shadow: 0 0 14px #00D99A;
+}
+
+.atlas-user-pin-pulse {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #00D99A;
+  border-radius: 50%;
+  animation: atlas-location-pulse 2s ease-out infinite;
+}
+
+@keyframes atlas-location-pulse {
+  0% {
+    transform: scale(.5);
+    opacity: .9;
+  }
+
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes atlas-marker-active {
+  0%, 100% {
+    filter: brightness(1);
+  }
+
+  50% {
+    filter: brightness(1.35);
+  }
+}
+
+/* Tooltips */
+
+.atlas-map-frame .leaflet-tooltip {
+  padding: 9px 13px;
+  border: 1px solid rgba(0,217,154,.35);
+  border-radius: 12px;
+  background: rgba(0,27,24,.94);
+  color: white;
+  box-shadow: 0 8px 25px rgba(0,0,0,.3);
+  font-family: "Noto Kufi Arabic", sans-serif;
+  font-size: 11px;
+}
+
+.atlas-map-frame .leaflet-tooltip::before {
+  border-top-color: rgba(0,27,24,.94);
+}
+
+/* Respect reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-pin,
+  .atlas-user-pin-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* Smooth map interactions */
+
+.atlas-map-frame .leaflet-marker-icon {
+  transition:
+    filter .25s ease,
+    opacity .25s ease;
+}
+
+.atlas-map-frame .leaflet-marker-icon:hover {
+  filter: brightness(1.2);
+  z-index: 10000 !important;
+}
+
+.atlas-map-frame .leaflet-control-zoom {
+  margin: 16px !important;
+}
+
+.atlas-map-frame .leaflet-control-zoom a {
+  width: 42px;
+  height: 42px;
+  background: #092C28;
+  color: #FFFFFF;
+  border-bottom: 1px solid rgba(0,217,154,.2);
+}
+
+.atlas-map-frame .leaflet-control-zoom a:hover {
+  background: #176B4D;
+  color: #FFFFFF;
+}
+
