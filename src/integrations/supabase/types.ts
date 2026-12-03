@@ -715,6 +715,39 @@ export type Database = {
           },
         ]
       }
+      lesson_playback: {
+        Row: {
+          duration_seconds: number
+          lesson_id: string
+          position_seconds: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          duration_seconds?: number
+          lesson_id: string
+          position_seconds?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          duration_seconds?: number
+          lesson_id?: string
+          position_seconds?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lesson_playback_lesson_id_fkey"
+            columns: ["lesson_id"]
+            isOneToOne: false
+            referencedRelation: "lessons"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       lesson_progress: {
         Row: {
           completed_at: string
@@ -744,6 +777,7 @@ export type Database = {
       }
       lessons: {
         Row: {
+          completion_threshold: number
           content: string
           course_id: string
           duration_minutes: number
@@ -754,10 +788,14 @@ export type Database = {
           resources: NonNullable<Json>
           title: string
           unlock_after_lesson_id: string | null
+          video_chapters: NonNullable<Json>
+          video_quality_urls: NonNullable<Json>
+          video_subtitles: NonNullable<Json>
           video_url: string | null
         }
         ComputedFields: never
         Insert: {
+          completion_threshold?: number
           content?: string
           course_id: string
           duration_minutes?: number
@@ -768,9 +806,13 @@ export type Database = {
           resources?: NonNullable<Json>
           title: string
           unlock_after_lesson_id?: string | null
+          video_chapters?: NonNullable<Json>
+          video_quality_urls?: NonNullable<Json>
+          video_subtitles?: NonNullable<Json>
           video_url?: string | null
         }
         Update: {
+          completion_threshold?: number
           content?: string
           course_id?: string
           duration_minutes?: number
@@ -781,6 +823,9 @@ export type Database = {
           resources?: NonNullable<Json>
           title?: string
           unlock_after_lesson_id?: string | null
+          video_chapters?: NonNullable<Json>
+          video_quality_urls?: NonNullable<Json>
+          video_subtitles?: NonNullable<Json>
           video_url?: string | null
         }
         Relationships: [
@@ -1682,6 +1727,14 @@ export type Database = {
           _user_id: string
         }
         Returns: undefined
+      }
+      save_lesson_playback: {
+        Args: {
+          _duration_seconds: number
+          _lesson_id: string
+          _position_seconds: number
+        }
+        Returns: Json
       }
       set_last_lesson: { Args: { _lesson_id: string }; Returns: undefined }
       set_meeting_admin: {

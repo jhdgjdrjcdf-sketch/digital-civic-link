@@ -43,6 +43,11 @@ export type Lesson = {
   video_url: string | null;
   resources: { label: string; url: string }[];
   is_required: boolean;
+  unlock_after_lesson_id: string | null;
+  video_chapters: unknown;
+  video_subtitles: unknown;
+  video_quality_urls: unknown;
+  completion_threshold: number;
 };
 
 export type CourseModule = { id: string; title: string; position: number };
@@ -99,7 +104,7 @@ export function useCourse(courseId: string) {
         supabase
           .from("lessons")
           .select(
-            "id, course_id, module_id, title, content, position, duration_minutes, video_url, resources, is_required",
+            "id, course_id, module_id, title, content, position, duration_minutes, video_url, resources, is_required, unlock_after_lesson_id, video_chapters, video_subtitles, video_quality_urls, completion_threshold",
           )
           .eq("course_id", courseId)
           .order("position"),
@@ -198,6 +203,13 @@ export function useAcademyActions(courseId: string) {
     onSuccess: invalidate,
   });
 
+  const setLastLesson = useMutation({
+    mutationFn: async (lessonId: string) => {
+      const { error } = await supabase.rpc("set_last_lesson", { _lesson_id: lessonId });
+      if (error) throw error;
+    },
+  });
+
   const finalize = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.rpc("finalize_course", { _course_id: courseId });
@@ -207,7 +219,27 @@ export function useAcademyActions(courseId: string) {
     onSuccess: invalidate,
   });
 
-  return { enroll, completeLesson, finalize };
+  return { enroll, completeLesson, setLastLesson, finalize };
+}
+
+export function useLearningOverview(courseIds: string[]) {
+  const { data: session } = useSession();
+  const userId = session?.user.id;
+  const signature = [...courseIds].sort().join(",");
+  return useQuery({
+    queryKey: ["academy", "learning-overview", userId, signature],
+    enabled: Boolean(userId && courseIds.length),
+    queryFn: async () => {
+      const rows = await Promise.all(
+        courseIds.map(async (courseId) => {
+          const { data, error } = await supabase.rpc("course_progress", { _course_id: courseId });
+          if (error) throw error;
+          return [courseId, data as unknown as CourseProgress] as const;
+        }),
+      );
+      return Object.fromEntries(rows) as Record<string, CourseProgress>;
+    },
+  });
 }
 
 export function useCertificates() {
