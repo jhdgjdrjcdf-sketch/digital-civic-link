@@ -2394,4 +2394,50 @@ body {
   }
 }
 
+.atlas-map-wrapper {
+  isolation: isolate;
+}
+
+.atlas-reset-map {
+  position: absolute;
+  z-index: 1000;
+  top: 12px;
+  right: 58px;
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid rgba(11,31,58,.12);
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: #0B1F3A;
+  font-family: "Noto Kufi Arabic", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 4px 15px rgba(11,31,58,.12);
+  cursor: pointer;
+  transition: background .2s ease, color .2s ease;
+}
+
+.atlas-reset-map:hover:not(:disabled) {
+  background: #176B4D;
+  color: #FFFFFF;
+}
+
+.atlas-reset-map:focus-visible {
+  outline: 3px solid #176B4D;
+  outline-offset: 3px;
+}
+
+.atlas-reset-map:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.atlas-reset-map span:first-child {
+  font-size: 19px;
+  line-height: 1;
+}
 
