@@ -2264,3 +2264,134 @@ body {
 }
 
 
+
+/* ==========================================
+   CIVIC ATLAS — ADVANCED MAP MARKERS
+========================================== */
+
+.atlas .atlas-pin {
+  box-shadow:
+    0 5px 14px rgba(11, 31, 58, .22),
+    0 2px 4px rgba(11, 31, 58, .12);
+  transition:
+    transform 220ms cubic-bezier(.16, 1, .3, 1),
+    box-shadow 220ms ease;
+}
+
+.atlas .atlas-pin-office {
+  background: #0B1F3A;
+  border: 2px solid #D9C18C;
+  color: #FFFFFF;
+}
+
+.atlas .atlas-pin-candidate {
+  background: #176B4D;
+  border: 2px solid #FFFFFF;
+  color: #FFFFFF;
+  box-shadow: 0 4px 13px rgba(11,31,58,.25);
+}
+
+.atlas .atlas-pin.is-active {
+  scale: 1.2;
+  box-shadow:
+    0 0 0 5px rgba(23,107,77,.20),
+    0 8px 20px rgba(11,31,58,.28);
+}
+
+.atlas .atlas-pin.is-active::after {
+  border: 2px solid #176B4D;
+}
+
+/* Premium geographic clusters */
+
+.atlas .atlas-cluster {
+  width: 58px;
+  height: 58px;
+  border: 2px solid rgba(255,255,255,.95);
+  background: #0B1F3A;
+  color: #FFFFFF;
+  box-shadow:
+    0 0 0 5px rgba(23,107,77,.17),
+    0 8px 22px rgba(11,31,58,.24);
+  transition:
+    transform 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.atlas .atlas-cluster:hover {
+  transform: scale(1.09);
+  box-shadow:
+    0 0 0 7px rgba(23,107,77,.20),
+    0 12px 26px rgba(11,31,58,.28);
+}
+
+.atlas .atlas-cluster b {
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.atlas .atlas-cluster small {
+  font-family: "Noto Kufi Arabic", sans-serif;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Geographic tooltips */
+
+.atlas .leaflet-tooltip {
+  border: 1px solid rgba(11,31,58,.10);
+  border-radius: 12px;
+  padding: 9px 12px;
+  background: #FFFFFF;
+  color: #0B1F3A;
+  font-family: "Noto Kufi Arabic", sans-serif;
+  font-size: 11px;
+  box-shadow: 0 7px 22px rgba(11,31,58,.12);
+}
+
+.atlas .leaflet-tooltip::before {
+  border-top-color: #FFFFFF;
+}
+
+/* User location */
+
+.atlas .office-user-marker {
+  background: #176B4D;
+  border: 3px solid #FFFFFF;
+  box-shadow:
+    0 0 0 5px rgba(23,107,77,.20),
+    0 0 16px rgba(23,107,77,.35);
+}
+
+/* Zoom controls */
+
+.atlas .leaflet-control-zoom {
+  overflow: hidden;
+  border: 1px solid rgba(11,31,58,.10) !important;
+  border-radius: 13px !important;
+  box-shadow: 0 5px 18px rgba(11,31,58,.13);
+}
+
+.atlas .leaflet-control-zoom a {
+  width: 38px !important;
+  height: 38px !important;
+  line-height: 38px !important;
+  background: #FFFFFF !important;
+  color: #0B1F3A !important;
+  border-color: rgba(11,31,58,.08) !important;
+}
+
+/* Reduced motion: preserve state without continuous movement */
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas .atlas-pin,
+  .atlas .atlas-cluster,
+  .atlas .atlas-pin.is-active::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
