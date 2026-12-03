@@ -643,12 +643,19 @@ function DirectoryPage() {
   ===================================================== */
 
   return (
-    <AppShell
-      themeClassName="atlas"
-      wide
-      arabicTitle="دليل الفاو زاخو"
-      title="Civic Atlas · Geographic Directory"
-    >
+  <AppShell
+    themeClassName="atlas"
+    wide
+    flush
+    hideHeader
+    hideBottomNav
+  >
+    <OfficesAtlasHeader
+      search={search}
+      onSearchChange={setSearch}
+      view={view}
+      onViewChange={setView}
+    />
       <div className="atlas-page space-y-4" dir="rtl">
 
         {/* INTRODUCTION */}
