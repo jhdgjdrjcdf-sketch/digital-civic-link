@@ -297,4 +297,8 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
 );
 }
 
+function cnMapWrapper(className?: string) {
+  return `atlas-map-wrapper relative ${className ?? "h-[360px] w-full"}`;
+}
+
 export default OfficesMap;
