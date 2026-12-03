@@ -1,0 +1,367 @@
+
+/* ========================================
+   DCL OFFICES — REFERENCE HEADER & FOOTER
+======================================== */
+
+.offices-atlas-header {
+  position: relative;
+  z-index: 20;
+  color: #fff;
+  background: #001B18;
+}
+
+.offices-hero {
+  position: relative;
+  display: flex;
+  min-height: 172px;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 24px clamp(18px, 4vw, 48px);
+  background: linear-gradient(110deg, #001B18, #0B1F3A);
+}
+
+.offices-hero-image {
+  position: absolute;
+  inset: 0 25% 0 0;
+  background-position: center 45%;
+  background-size: cover;
+  opacity: .48;
+  mask-image: linear-gradient(to left, #000 20%, transparent 100%);
+}
+
+.offices-hero::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(
+    90deg,
+    rgba(0,27,24,.98),
+    rgba(0,27,24,.35)
+  );
+}
+
+.offices-brand,
+.offices-header-actions {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+}
+
+.offices-brand {
+  gap: 15px;
+}
+
+.offices-brand-symbol {
+  display: grid;
+  width: 65px;
+  height: 65px;
+  place-items: center;
+  color: #00D99A;
+  border: 1px solid rgba(0,217,154,.35);
+  border-radius: 18px;
+  background: rgba(0,217,154,.09);
+}
+
+.offices-brand h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.offices-brand p {
+  margin: 2px 0;
+  font-size: 15px;
+  font-weight: 700;
+  direction: ltr;
+  text-align: right;
+}
+
+.offices-brand span {
+  display: block;
+  margin-top: 9px;
+  color: #B9D6C8;
+  font-size: 12px;
+}
+
+.offices-header-actions {
+  gap: 12px;
+}
+
+.offices-header-actions button,
+.offices-header-actions > a {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: white;
+  border: 1px solid rgba(255,255,255,.17);
+  border-radius: 50%;
+  background: rgba(255,255,255,.08);
+  transition: .2s ease;
+}
+
+.offices-header-actions button:hover,
+.offices-header-actions > a:hover {
+  color: #00D99A;
+  background: rgba(0,217,154,.15);
+}
+
+.offices-avatar {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.offices-nav {
+  display: flex;
+  min-height: 66px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px clamp(12px, 3vw, 30px);
+  border-top: 1px solid rgba(255,255,255,.08);
+  border-bottom: 1px solid rgba(0,217,154,.12);
+  background: rgba(3,35,31,.96);
+}
+
+.offices-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.offices-nav-links a,
+.offices-nav-links button {
+  display: inline-flex;
+  min-height: 43px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 15px;
+  color: #D2E1DA;
+  border: 1px solid transparent;
+  border-radius: 30px;
+  background: rgba(255,255,255,.045);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  transition: .22s ease;
+}
+
+.offices-nav-links .is-active,
+.offices-nav-links a:hover,
+.offices-nav-links button:hover {
+  color: white;
+  border-color: rgba(0,217,154,.25);
+  background: linear-gradient(135deg,#00A978,#176B4D);
+  box-shadow: 0 5px 18px rgba(0,217,154,.17);
+}
+
+.offices-header-search {
+  display: flex;
+  width: min(300px, 30%);
+  min-width: 190px;
+  height: 43px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 9px;
+  padding: 0 13px;
+  color: #B8CFC5;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 30px;
+  background: rgba(255,255,255,.07);
+}
+
+.offices-header-search input {
+  width: 100%;
+  min-width: 0;
+  color: white;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.offices-header-search input::placeholder {
+  color: #A2B7AD;
+}
+
+/* Values strip */
+
+.offices-atlas-footer {
+  margin-top: 22px;
+  padding: 0 0 16px;
+}
+
+.offices-values {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 19px;
+  border: 1px solid rgba(0,217,154,.17);
+  border-radius: 20px;
+  background: #062923;
+  color: white;
+}
+
+.offices-values > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.offices-values > div + div {
+  border-right: 1px solid rgba(255,255,255,.12);
+}
+
+.offices-values svg {
+  flex-shrink: 0;
+  color: #00D99A;
+  width: 25px;
+  height: 25px;
+}
+
+.offices-values strong,
+.offices-values small {
+  display: block;
+}
+
+.offices-values strong {
+  font-size: 12px;
+}
+
+.offices-values small {
+  margin-top: 4px;
+  color: #A8C6B8;
+  font-size: 10px;
+}
+
+.offices-bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 16px;
+  padding: 10px;
+  border: 1px solid rgba(0,217,154,.16);
+  border-radius: 22px;
+  background: #092923;
+  box-shadow: 0 10px 30px rgba(0,0,0,.18);
+}
+
+.offices-bottom-nav a {
+  display: flex;
+  min-height: 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #C5D7CF;
+  border-radius: 15px;
+  text-decoration: none;
+  font-size: 10px;
+  font-weight: 700;
+  transition: .22s ease;
+}
+
+.offices-bottom-nav a:hover,
+.offices-bottom-nav a:focus-visible {
+  color: white;
+  background: #176B4D;
+  box-shadow: 0 5px 20px rgba(0,217,154,.17);
+}
+
+@media (max-width: 760px) {
+  .offices-hero {
+    min-height: 130px;
+    padding: 17px;
+  }
+
+  .offices-brand-symbol {
+    width: 48px;
+    height: 48px;
+  }
+
+  .offices-brand-symbol svg {
+    width: 34px;
+  }
+
+  .offices-brand h1 {
+    font-size: 15px;
+  }
+
+  .offices-brand p {
+    font-size: 12px;
+  }
+
+  .offices-brand span {
+    font-size: 10px;
+  }
+
+  .offices-header-actions {
+    gap: 6px;
+  }
+
+  .offices-header-actions button,
+  .offices-header-actions > a {
+    width: 34px;
+    height: 34px;
+  }
+
+  .offices-nav {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .offices-nav-links {
+    width: 100%;
+  }
+
+  .offices-header-search {
+    width: 100%;
+  }
+
+  .offices-values {
+    gap: 5px;
+    padding: 12px 6px;
+  }
+
+  .offices-values > div {
+    gap: 5px;
+  }
+
+  .offices-values svg {
+    width: 18px;
+  }
+
+  .offices-values strong {
+    font-size: 9px;
+  }
+
+  .offices-values small {
+    font-size: 8px;
+  }
+
+  .offices-bottom-nav {
+    gap: 2px;
+    padding: 6px 3px;
+  }
+
+  .offices-bottom-nav a {
+    min-height: 59px;
+    gap: 5px;
+    font-size: 9px;
+  }
+
+  .offices-bottom-nav svg {
+    width: 20px;
+  }
+}
