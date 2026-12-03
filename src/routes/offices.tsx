@@ -1955,4 +1955,5 @@ function CandidateDetail({
       </p>
     </div>
   );
+<OfficesAtlasFooter />
 }
