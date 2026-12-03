@@ -204,7 +204,39 @@ function HomePage() {
 
   const lead = news.data?.[0];
   const rest = (news.data ?? []).slice(1, 4);
-  const openPoll = polls.data?.[0];
+  
+const openPoll = polls.data?.[0];
+
+const hasNews = Boolean(lead);
+const hasEvents = (events.data ?? []).length > 0;
+const hasPoll = Boolean(openPoll);
+
+const priorityItems = [
+  hasNews
+    ? {
+        label: "آخر الأخبار",
+        description: "تابع أحدث أخبار التجمع",
+        to: "/news" as const,
+        number: "01",
+      }
+    : null,
+  hasEvents
+    ? {
+        label: "الفعاليات القادمة",
+        description: "اكتشف مواعيد الأنشطة والاجتماعات",
+        to: "/events" as const,
+        number: "02",
+      }
+    : null,
+  hasPoll
+    ? {
+        label: "استطلاع مفتوح",
+        description: "شارك برأيك في الاستطلاع الحالي",
+        to: "/polls" as const,
+        number: "03",
+      }
+    : null,
+].filter((item) => item !== null);
 
   return (
   <AppShell wide>
