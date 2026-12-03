@@ -99,17 +99,36 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
         const marker = L.marker(center, {
           icon: L.divIcon({
             className: "atlas-pin-shell",
-            html: `<span class="atlas-cluster"><b>${n}</b><small>${offices ? `${offices} office${offices > 1 ? "s" : ""}` : "people"}</small></span>`,
+        
+    html: `
+  <span class="atlas-cluster">
+    <b>${n}</b>
+    <small>${offices ? "مكتب" : "أفراد"}</small>
+  </span>
+`,
+
             iconSize: [52, 52],
             iconAnchor: [26, 26],
           }),
-          title: `${n} places`,
+          title: `${n} موقع`,
           keyboard: true,
         }).on("click", () => {
           const bounds = L.latLngBounds(latlngs);
           const target = map.getBoundsZoom(bounds.pad(0.4));
-          if (target <= map.getZoom()) map.flyTo(center, Math.min(map.getZoom() + 2, 18), { duration: 0.5 });
-          else map.flyToBounds(bounds.pad(0.4), { duration: 0.6, maxZoom: 16 });
+          if (target <= map.getZoom()) {
+  map.flyTo(
+    center,
+    Math.min(map.getZoom() + 2, 18),
+    { duration: 0.7, easeLinearity: 0.18 }
+  );
+} else {
+  map.flyToBounds(bounds.pad(0.4), {
+    duration: 0.75,
+    maxZoom: 16,
+    easeLinearity: 0.18,
+  });
+}
+
         });
         layer.addLayer(marker);
       }
@@ -206,7 +225,14 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
       pendingRef.current = "select";
       return;
     }
-    map.flyTo([pin.lat, pin.lng], Math.max(map.getZoom(), 14), { duration: 0.6 });
+    map.flyTo(
+  [pin.lat, pin.lng],
+  Math.max(map.getZoom(), 14),
+  {
+    duration: 0.75,
+    easeLinearity: 0.18,
+  }
+);
   };
 
   // Fit to the visible pins whenever the set of pins changes.
@@ -237,7 +263,10 @@ export function OfficesMap({ pins, userPosition, selectedId, onSelect, className
       icon: L.divIcon({ className: "", html: `<span class="office-user-marker"></span>`, iconSize: [16, 16], iconAnchor: [8, 8] }),
       zIndexOffset: 2000,
     })
-      .bindTooltip("Your location", { direction: "top", offset: [0, -10] })
+      ..bindTooltip("موقعك الحالي", {
+  direction: "top",
+  offset: [0, -10],
+}) })
       .addTo(layer);
   }, [userPosition, ready]);
 
