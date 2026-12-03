@@ -292,6 +292,40 @@ const priorityItems = [
           </div>
         </section>
 
+{priorityItems.length > 0 && (
+  <section
+    className="home-priority"
+    aria-labelledby="home-priority-title"
+  >
+    <div className="home-priority-heading">
+      <span className="home-eyebrow">LIVE PLATFORM UPDATES</span>
+      <h2 id="home-priority-title">ما يستحق اهتمامك الآن</h2>
+      <p>الوصول السريع إلى المحتوى المتاح على المنصة.</p>
+    </div>
+
+    <div className="home-priority-list">
+      {priorityItems.map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="home-priority-item"
+        >
+          <span className="home-priority-number">
+            {item.number}
+          </span>
+
+          <span className="home-priority-copy">
+            <strong>{item.label}</strong>
+            <small>{item.description}</small>
+          </span>
+
+          <ArrowUpLeft size={18} />
+        </Link>
+      ))}
+    </div>
+  </section>
+)}
+
         <section className="home-section">
           <SectionHeading
             eyebrow="EXPLORE THE PLATFORM"
