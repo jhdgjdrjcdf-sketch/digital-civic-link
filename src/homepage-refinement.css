@@ -1,0 +1,425 @@
+/* =====================================================
+   DIGITAL CIVIC LINK
+   Homepage Visual Refinement
+   Scoped CSS — does not replace existing functionality
+===================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap");
+
+/* ------------------------------
+   01. Typography & Main Container
+------------------------------ */
+
+.home-glass {
+  --hg-font-body: "IBM Plex Sans Arabic", "Noto Sans Arabic", sans-serif;
+  --hg-font-display: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+
+  font-family: var(--hg-font-body);
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 2.1vw, 28px);
+  font-feature-settings: "kern";
+  text-rendering: optimizeLegibility;
+}
+
+.home-glass :where(h1, h2, h3, h4, .home-card-copy h3) {
+  font-family: var(--hg-font-display);
+  letter-spacing: 0;
+}
+
+.home-glass :where(p, a, button, span, small, time) {
+  font-family: inherit;
+}
+
+/* ------------------------------
+   02. Cinematic Hero Section
+------------------------------ */
+
+.home-glass .home-hero {
+  min-height: clamp(490px, 49vw, 650px);
+  border: 1px solid rgba(220, 205, 164, 0.2);
+  border-radius: 26px;
+  background: #08271e;
+
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.home-glass .home-hero-image {
+  object-position: 34% center;
+  transform-origin: center;
+}
+
+.home-glass .home-hero-overlay {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(4, 20, 15, 0.08) 0%,
+      rgba(4, 20, 15, 0.28) 35%,
+      rgba(4, 20, 15, 0.72) 66%,
+      rgba(4, 20, 15, 0.94) 100%
+    ),
+    linear-gradient(
+      0deg,
+      rgba(4, 20, 15, 0.78) 0%,
+      transparent 54%
+    );
+}
+
+.home-glass .home-hero-glow {
+  background:
+    radial-gradient(
+      ellipse at 78% 42%,
+      rgba(54, 139, 99, 0.2),
+      transparent 34rem
+    ),
+    linear-gradient(
+      135deg,
+      transparent 55%,
+      rgba(215, 189, 128, 0.055)
+    );
+}
+
+.home-glass .home-hero-content {
+  min-height: clamp(490px, 49vw, 650px);
+  padding: clamp(28px, 4.4vw, 62px);
+}
+
+.home-glass .home-hero-label {
+  min-height: 38px;
+  padding: 8px 15px;
+  border-color: rgba(229, 218, 190, 0.25);
+  background: rgba(8, 35, 26, 0.42);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.home-glass .home-hero-copy {
+  width: min(58%, 690px);
+  max-width: 690px;
+  margin-top: 30px;
+}
+
+.home-glass .home-hero-kicker {
+  color: #e1c995;
+  font-family: var(--hg-font-body);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.home-glass .home-hero-copy h1 {
+  margin-top: 16px;
+  color: #fbfaf5;
+  font-family: var(--hg-font-display);
+  font-size: clamp(43px, 5.4vw, 72px);
+  font-weight: 600;
+  line-height: 1.42;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.home-glass .home-hero-copy h1 span {
+  color: #dec58f;
+}
+
+.home-glass .home-hero-copy p {
+  max-width: 570px;
+  margin-top: 19px;
+  color: rgba(248, 248, 240, 0.82);
+  font-family: var(--hg-font-body);
+  font-size: clamp(13px, 1.15vw, 15px);
+  font-weight: 400;
+  line-height: 2.05;
+}
+
+/* ------------------------------
+   03. Hero Action Buttons
+------------------------------ */
+
+.home-glass .home-hero-actions {
+  gap: 12px;
+  margin-top: 29px;
+}
+
+.home-glass .home-primary-button,
+.home-glass .home-glass-button {
+  min-height: 51px;
+  padding-inline: 23px;
+  border-radius: 10px;
+  font-family: var(--hg-font-body);
+  font-size: 13px;
+  font-weight: 600;
+
+  transition:
+    transform 220ms ease,
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.home-glass .home-primary-button {
+  background: linear-gradient(135deg, #e1c990, #c6a96c);
+  color: #10251c;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+
+.home-glass .home-primary-button:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(135deg, #ead7a9, #d5b77a);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
+}
+
+.home-glass .home-glass-button {
+  border-color: rgba(235, 229, 211, 0.3);
+  background: rgba(255, 255, 255, 0.075);
+  color: #fff;
+}
+
+.home-glass .home-glass-button:hover {
+  border-color: rgba(235, 229, 211, 0.55);
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.home-glass .home-hero-footer {
+  color: rgba(247, 246, 235, 0.72);
+  font-family: var(--hg-font-body);
+  font-size: 11px;
+}
+
+/* ------------------------------
+   04. Homepage Sections
+------------------------------ */
+
+.home-glass .home-section {
+  margin-top: clamp(38px, 4.4vw, 58px);
+}
+
+.home-glass .home-section-heading {
+  margin-bottom: 22px;
+}
+
+.home-glass .home-eyebrow {
+  font-family: var(--hg-font-body);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.home-glass .home-section-title {
+  font-family: var(--hg-font-display);
+  font-size: clamp(22px, 2.5vw, 30px);
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.home-glass .home-section-description {
+  font-family: var(--hg-font-body);
+  font-size: 12px;
+  line-height: 1.95;
+}
+
+.home-glass .home-view-all {
+  min-height: 38px;
+  align-items: center;
+  font-family: var(--hg-font-body);
+  font-size: 12px;
+}
+
+/* ------------------------------
+   05. Glass Cards
+------------------------------ */
+
+.home-glass .home-glass-card {
+  border-color: color-mix(
+    in srgb,
+    var(--hg-border) 82%,
+    #d7bd80 18%
+  );
+
+  border-radius: 20px;
+
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.075);
+
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.home-glass .home-quick-card {
+  min-height: 164px;
+  padding: 19px;
+}
+
+.home-glass .home-card-copy h3 {
+  font-family: var(--hg-font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.home-glass .home-card-copy p,
+.home-glass .home-news-item h3,
+.home-glass .home-news-item p,
+.home-glass .home-event-card p,
+.home-glass .home-poll-content,
+.home-glass .home-mission-content {
+  font-family: var(--hg-font-body);
+}
+
+/* ------------------------------
+   06. News & Events Typography
+------------------------------ */
+
+.home-glass .home-featured-news-content h3,
+.home-glass .home-event-card h3,
+.home-glass .home-poll-content h3 {
+  font-family: var(--hg-font-display);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.8;
+}
+
+.home-glass .home-mission h2 {
+  font-family: var(--hg-font-display);
+  font-weight: 600;
+}
+
+/* ------------------------------
+   07. Accessibility & Focus
+------------------------------ */
+
+.home-glass a:focus-visible,
+.home-glass button:focus-visible {
+  outline: 3px solid #e0c58b;
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+/* ------------------------------
+   08. Tablet Responsive
+------------------------------ */
+
+@media (max-width: 900px) {
+  .home-glass .home-hero,
+  .home-glass .home-hero-content {
+    min-height: 500px;
+  }
+
+  .home-glass .home-hero-copy {
+    width: min(68%, 620px);
+  }
+
+  .home-glass .home-hero-copy h1 {
+    font-size: clamp(40px, 6vw, 58px);
+  }
+}
+
+/* ------------------------------
+   09. Mobile Responsive
+------------------------------ */
+
+@media (max-width: 600px) {
+  .home-glass {
+    padding-inline: 0;
+  }
+
+  .home-glass .home-hero,
+  .home-glass .home-hero-content {
+    min-height: 570px;
+  }
+
+  .home-glass .home-hero {
+    border-radius: 0 0 22px 22px;
+  }
+
+  .home-glass .home-hero-image {
+    object-position: 34% 18%;
+  }
+
+  .home-glass .home-hero-overlay {
+    background:
+      linear-gradient(
+        0deg,
+        rgba(4, 20, 15, 0.97) 0%,
+        rgba(4, 20, 15, 0.86) 42%,
+        rgba(4, 20, 15, 0.3) 78%,
+        rgba(4, 20, 15, 0.18) 100%
+      ),
+      linear-gradient(
+        90deg,
+        rgba(4, 20, 15, 0.08),
+        rgba(4, 20, 15, 0.28)
+      );
+  }
+
+  .home-glass .home-hero-content {
+    padding: 19px 19px 24px;
+  }
+
+  .home-glass .home-hero-copy {
+    width: 100%;
+    max-width: 100%;
+    margin-top: auto;
+    padding-top: 210px;
+  }
+
+  .home-glass .home-hero-copy h1 {
+    margin-top: 10px;
+    font-size: clamp(34px, 9vw, 45px);
+    line-height: 1.5;
+  }
+
+  .home-glass .home-hero-copy p {
+    max-width: 100%;
+    margin-top: 12px;
+    font-size: 12px;
+    line-height: 2;
+  }
+
+  .home-glass .home-hero-actions {
+    gap: 9px;
+    margin-top: 19px;
+  }
+
+  .home-glass .home-primary-button,
+  .home-glass .home-glass-button {
+    min-height: 47px;
+    padding-inline: 15px;
+    font-size: 12px;
+  }
+
+  .home-glass .home-hero-footer {
+    margin-top: 22px;
+    font-size: 10px;
+  }
+
+  .home-glass .home-section {
+    padding-inline: 15px;
+  }
+
+  .home-glass .home-section-title {
+    font-size: 21px;
+  }
+
+  .home-glass .home-quick-card {
+    min-height: 145px;
+  }
+}
+
+/* ------------------------------
+   10. Reduced Motion Support
+------------------------------ */
+
+@media (prefers-reduced-motion: reduce) {
+  .home-glass .home-hero-image,
+  .home-glass .home-glass-card,
+  .home-glass .home-primary-button,
+  .home-glass .home-glass-button,
+  .home-glass .home-view-all {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
