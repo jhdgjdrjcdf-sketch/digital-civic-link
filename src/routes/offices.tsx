@@ -661,7 +661,8 @@ function DirectoryPage() {
         {/* INTRODUCTION */}
 
         <section
-          className="atlas-intro"
+  id="atlas-intro"
+  className="atlas-intro"
           aria-labelledby="atlas-title"
         >
           <div className="atlas-intro-content">
@@ -716,7 +717,10 @@ function DirectoryPage() {
 
         {/* SEARCH AND FILTER TOOLBAR */}
 
-        <div className="atlas-toolbar space-y-3">
+        <div
+  id="atlas-filters"
+  className="atlas-toolbar space-y-3"
+>
 
           {/* SEARCH */}
 
@@ -883,7 +887,8 @@ function DirectoryPage() {
             {/* RESULTS PANEL */}
 
             <aside
-              className={cn(
+  id="atlas-results"
+  className={cn(
                 "atlas-results space-y-3",
                 view === "map" && "hidden",
                 "lg:block",
@@ -978,12 +983,17 @@ function DirectoryPage() {
             {/* MAP PANEL */}
 
             <section
-              className={cn(
+  id="atlas-map"
+  className={cn(
                 view === "list" && "hidden",
                 "lg:block",
               )}
             >
-              <div className="atlas-map-frame relative isolate overflow-hidden rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44">
+              <div <div
+  id="atlas-map-frame"
+  className="atlas-map-frame relative isolate overflow-hidden rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44"
+>
+ rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44">
 
                 <Suspense
                   fallback={
