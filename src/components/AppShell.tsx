@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
+import { Landmark } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 import { useRoles, useSession } from "@/lib/auth";
 
@@ -81,7 +83,15 @@ export const MORE_LINKS = [
     desc: "Leadership courses and lessons",
     icon: GraduationCap,
   },
-  {
+ 
+ {
+  title: "متحف إنجازات التجمع",
+  label: "المتحف الافتراضي",
+  href: "/museum",
+  icon: Landmark,
+},
+ 
+ {
     to: "/assistant",
     title: "المساعد الذكي للحزب",
     desc: "معلومات الحزب وخدماته الرسمية",
