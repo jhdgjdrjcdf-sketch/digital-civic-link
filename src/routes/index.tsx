@@ -55,6 +55,8 @@ export function VirtualMuseumCard() {
           </span>
         </div>
 
+<VirtualMuseumCard />
+
         <div className="relative mt-8">
           <p className="mb-2 text-xs font-medium tracking-widest text-[#C6A66B]">
             AL-FAW ZAKHO VIRTUAL MUSEUM
