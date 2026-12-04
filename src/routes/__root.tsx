@@ -80,14 +80,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "تجمع الفاو زاخو — Official Platform" },
-      {
-        name: "description",
-        content:
-          "The official digital platform of تجمع الفاو زاخو: news, events, consultations, transparency and leadership education.",
-      },
       { name: "theme-color", content: "#0B1F3A" },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "تجمع الفاو زاخو" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [

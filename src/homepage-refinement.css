@@ -9,8 +9,9 @@
    01. Typography & Main Container
 ------------------------------ */
 
---hg-font-body: "Noto Kufi Arabic", sans-serif;
---hg-font-display: "Noto Kufi Arabic", sans-serif;
+.home-glass {
+  --hg-font-body: "Noto Kufi Arabic", sans-serif;
+  --hg-font-display: "Noto Kufi Arabic", sans-serif;
 
   font-family: var(--hg-font-body);
   max-width: 1440px;

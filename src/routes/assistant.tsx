@@ -6,6 +6,16 @@ import { AppShell } from "@/components/AppShell";
 
 export const Route = createFileRoute("/assistant")({
   staticData: { sitemap: true },
+  head: () => ({
+    meta: [
+      { title: "Civic Assistant — تجمع الفاو زاخو" },
+      { name: "description", content: "Ask quick questions about تجمع الفاو زاخو: its principles, offices, news and how to take part." },
+      { property: "og:title", content: "Civic Assistant — تجمع الفاو زاخو" },
+      { property: "og:description", content: "Ask quick questions about تجمع الفاو زاخو: its principles, offices, news and how to take part." },
+      { property: "og:url", content: "https://digital-civic-link.lovable.app/assistant" },
+    ],
+    links: [{ rel: "canonical", href: "https://digital-civic-link.lovable.app/assistant" }],
+  }),
   component: AssistantPage,
 });
 
@@ -75,7 +85,7 @@ function AssistantPage() {
     <AppShell
       arabicTitle="المساعد الذكي"
       title="Civic Assistant"
-      subtitle="اسأل عن معلومات الحزب وخدماته"
+      subtitle="اسأل عن مبادئ التجمع ومكاتبه وأخباره وطرق المشاركة. يوجّهك المساعد إلى الأقسام الرسمية في التطبيق."
     >
       <div className="mb-4 rounded-xl border p-4">
         <div className="mb-3 flex items-center gap-2 font-bold">

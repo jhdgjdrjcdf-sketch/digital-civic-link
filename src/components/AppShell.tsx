@@ -167,9 +167,8 @@ export function AppShell({
           wide && "lg:w-full",
         )}
       >
-        <{!hideHeader && (
-  // ضع عنصر header الحالي بالكامل هنا دون تغيير محتوياته
-)}
+        {!hideHeader && (
+        <header className="surface-navy sticky top-0 z-30 px-5 pt-5 pb-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[11px] tracking-[0.22em] text-primary-foreground/60 uppercase">
@@ -233,6 +232,7 @@ export function AppShell({
             </div>
           )}
         </header>
+        )}
 
         {!online ? (
           <div className="flex items-center gap-2 bg-destructive/10 px-5 py-2 text-xs text-destructive">
@@ -250,9 +250,8 @@ export function AppShell({
           {children}
         </main>
 
-        <{!hideBottomNav && (
-  // ضع عنصر nav الحالي بالكامل هنا دون تغيير محتوياته
-)}
+        {!hideBottomNav && (
+        <nav className="fixed inset-x-0 bottom-0 z-40 w-full border-t border-border bg-card/95 backdrop-blur">
           <ul className="grid grid-cols-5">
             {TABS.map((tab) => {
               const active =
@@ -288,6 +287,7 @@ export function AppShell({
 
           <div className="h-[env(safe-area-inset-bottom)]" />
         </nav>
+        )}
       </div>
     </div>
   );

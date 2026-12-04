@@ -50,9 +50,9 @@ export const Route = createFileRoute("/")({
         content:
           "One trusted channel for party news, events, consultations and transparency.",
       },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:url", content: "https://digital-civic-link.lovable.app/" },
     ],
+    links: [{ rel: "canonical", href: "https://digital-civic-link.lovable.app/" }],
   }),
   component: HomePage,
 });

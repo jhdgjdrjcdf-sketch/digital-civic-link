@@ -5,6 +5,15 @@ import MembershipForm from "@/components/MembershipForm";
 export const Route = createFileRoute("/membership")({
   component: MembershipPage,
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Membership — تجمع الفاو زاخو" },
+      { name: "description", content: "Apply for digital membership of تجمع الفاو زاخو." },
+      { property: "og:title", content: "Membership — تجمع الفاو زاخو" },
+      { property: "og:description", content: "Apply for digital membership of تجمع الفاو زاخو." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
 });
 
 function MembershipPage() {

@@ -333,5 +333,15 @@ function ForumPage() {
 
 export const Route = createFileRoute("/forum")({
   staticData: { sitemap: true },
+  head: () => ({
+    meta: [
+      { title: "Forum — تجمع الفاو زاخو" },
+      { name: "description", content: "The intellectual and cultural forum of تجمع الفاو زاخو: discuss ideas and share knowledge respectfully." },
+      { property: "og:title", content: "Forum — تجمع الفاو زاخو" },
+      { property: "og:description", content: "The intellectual and cultural forum of تجمع الفاو زاخو: discuss ideas and share knowledge respectfully." },
+      { property: "og:url", content: "https://digital-civic-link.lovable.app/forum" },
+    ],
+    links: [{ rel: "canonical", href: "https://digital-civic-link.lovable.app/forum" }],
+  }),
   component: ForumPage,
 });

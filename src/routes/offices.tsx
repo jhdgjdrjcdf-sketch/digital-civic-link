@@ -964,11 +964,10 @@ function DirectoryPage() {
                 "lg:block",
               )}
             >
-              <div <div
-  id="atlas-map-frame"
-  className="atlas-map-frame relative isolate overflow-hidden rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44"
->
- rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44">
+              <div
+                id="atlas-map-frame"
+                className="atlas-map-frame relative isolate overflow-hidden rounded-3xl border border-border bg-muted shadow-[var(--shadow-raised)] lg:sticky lg:top-44"
+              >
 
                 <Suspense
                   fallback={

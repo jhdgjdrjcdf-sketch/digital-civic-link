@@ -11,12 +11,12 @@ export const Route = createFileRoute("/polls")({
       { name: "description", content: "Vote in open consultations and see the results." },
       { property: "og:title", content: "Polls — تجمع الفاو زاخو" },
       { property: "og:description", content: "Vote in open consultations and see the results." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
+      { property: "og:url", content: "https://digital-civic-link.lovable.app/polls" },
     ],
+    links: [{ rel: "canonical", href: "https://digital-civic-link.lovable.app/polls" }],
   }),
   component: () => (
-    <AppShell title="Polls">
+    <AppShell title="Polls" subtitle="Public consultations and votes from تجمع الفاو زاخو. Cast your vote on open polls and follow the results.">
       <PollsList />
     </AppShell>
   ),
