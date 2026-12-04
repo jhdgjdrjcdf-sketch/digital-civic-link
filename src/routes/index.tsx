@@ -31,6 +31,59 @@ import {
   relativeDays,
 } from "@/lib/format";
 
+
+
+import { Link } from "@tanstack/react-router";
+import { Landmark, ArrowUpLeft } from "lucide-react";
+
+export function VirtualMuseumCard() {
+  return (
+    <Link
+      to="/museum"
+      className="group block overflow-hidden rounded-2xl border border-[#176B4D]/20 bg-[#0B1F3A] text-white transition-all duration-300 hover:-translate-y-1 hover:border-[#176B4D] hover:shadow-xl"
+    >
+      <div className="relative flex min-h-[230px] flex-col justify-between overflow-hidden p-6">
+        <div className="absolute -left-12 -top-12 h-48 w-48 rounded-full bg-[#176B4D]/20 blur-3xl transition-all group-hover:bg-[#176B4D]/40" />
+
+        <div className="relative flex items-center justify-between">
+          <div className="grid h-14 w-14 place-items-center rounded-xl bg-[#176B4D]">
+            <Landmark size={30} />
+          </div>
+
+          <span className="rounded-full border border-white/20 px-3 py-1 text-xs text-white/70">
+            تجربة ثلاثية الأبعاد
+          </span>
+        </div>
+
+        <div className="relative mt-8">
+          <p className="mb-2 text-xs font-medium tracking-widest text-[#C6A66B]">
+            AL-FAW ZAKHO VIRTUAL MUSEUM
+          </p>
+
+          <h2 className="text-2xl font-bold">
+            متحف إنجازات التجمع
+          </h2>
+
+          <p className="mt-3 max-w-lg text-sm leading-7 text-white/70">
+            اكتشف مسيرة التجمع وإنجازاته ووثائقه ومشاريعه
+            من خلال تجربة افتراضية تفاعلية ثلاثية الأبعاد.
+          </p>
+
+          <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-[#8BC7A8]">
+            استكشف المتحف
+            <ArrowUpLeft
+              size={18}
+              className="transition-transform group-hover:-translate-x-1 group-hover:-translate-y-1"
+            />
+          </div>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+
+
 export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
   head: () => ({
