@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LayerGroup, Map as LeafletMap } from "leaflet";
 
 export type MapPin = {
@@ -11,8 +11,14 @@ export type MapPin = {
   initials?: string;
 };
 
-/** @deprecated kept for backwards compatibility with older imports */
-export type OfficePin = { id: string; name: string; city: string; latitude: number; longitude: number };
+/** @deprecated Kept for compatibility with older imports. */
+export type OfficePin = {
+  id: string;
+  name: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+};
 
 type Props = {
   pins: MapPin[];
@@ -22,311 +28,327 @@ type Props = {
   className?: string;
 };
 
-const CLUSTER_RADIUS = 46;
-
-const esc = (s: string) =>
-  s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-
 /**
- * Leaflet + OpenStreetMap map with lightweight pixel clustering.
- * Leaflet is imported inside effects so the module never evaluates during SSR.
+ * Iraq-only atlas.
+ * The map remains lazily imported so Leaflet is never evaluated during SSR.
+ * The country outline below is a deliberately simplified visual mask; it is
+ * not a legal boundary dataset. Replace it with an approved official GeoJSON
+ * if survey-grade or administrative accuracy is required.
  */
-export function OfficesMap({ pins, userPosition, selectedId, onSelect, className }: Props) {
+const IRAQ_BOUNDS: [[number, number], [number, number]] = [
+  [29.0, 38.7],
+  [37.5, 48.7],
+];
+
+const IRAQ_OUTLINE: [number, number][] = [
+  [37.38, 42.78], [37.15, 43.10], [37.10, 43.55], [37.00, 44.00],
+  [36.75, 44.35], [36.60, 44.85], [36.35, 45.25], [36.15, 45.70],
+  [35.90, 46.10], [35.55, 46.45], [35.15, 46.70], [34.85, 47.05],
+  [34.55, 47.35], [34.20, 47.60], [33.85, 47.85], [33.50, 48.15],
+  [33.10, 48.55], [32.75, 48.55], [32.35, 48.25], [31.95, 47.95],
+  [31.55, 47.75], [31.15, 47.55], [30.85, 47.45], [30.45, 47.35],
+  [30.15, 47.25], [29.95, 46.95], [29.65, 46.75], [29.35, 46.55],
+  [29.10, 46.35], [29.05, 45.95], [29.15, 45.55], [29.35, 45.15],
+  [29.55, 44.75], [29.75, 44.35], [30.05, 44.05], [30.35, 43.75],
+  [30.55, 43.35], [30.80, 43.05], [31.05, 42.75], [31.25, 42.35],
+  [31.45, 42.00], [31.65, 41.65], [31.90, 41.35], [32.20, 41.10],
+  [32.55, 40.90], [32.85, 40.65], [33.10, 40.40], [33.45, 40.20],
+  [33.80, 40.05], [34.10, 39.85], [34.40, 39.65], [34.75, 39.45],
+  [35.05, 39.25], [35.35, 39.10], [35.70, 38.95], [36.05, 38.85],
+  [36.40, 38.80], [36.75, 38.78], [37.05, 38.90], [37.30, 39.10],
+  [37.38, 39.45], [37.38, 40.00], [37.38, 40.55], [37.38, 41.10],
+  [37.38, 41.65], [37.38, 42.20], [37.38, 42.78],
+];
+
+const esc = (value: string) =>
+  value.replace(/[&<>"']/g, (char) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
+  );
+
+const insideIraq = (lat: number, lng: number) =>
+  lat >= IRAQ_BOUNDS[0][0] &&
+  lat <= IRAQ_BOUNDS[1][0] &&
+  lng >= IRAQ_BOUNDS[0][1] &&
+  lng <= IRAQ_BOUNDS[1][1];
+
+const CLUSTER_RADIUS = 44;
+
+export function OfficesMap({
+  pins,
+  userPosition,
+  selectedId,
+  onSelect,
+  className,
+}: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LeafletMap | null>(null);
-  const layerRef = useRef<LayerGroup | null>(null);
+  const markerLayerRef = useRef<LayerGroup | null>(null);
   const userLayerRef = useRef<LayerGroup | null>(null);
-  const LRef = useRef<typeof import("leaflet") | null>(null);
-  const state = useRef({ pins, selectedId, onSelect });
-  state.current = { pins, selectedId, onSelect };
+  const leafletRef = useRef<typeof import("leaflet") | null>(null);
+  const stateRef = useRef({ pins, selectedId, onSelect });
+  const userRef = useRef(userPosition);
   const [ready, setReady] = useState(false);
 
-  const render = () => {
-    const L = LRef.current;
-    const map = mapRef.current;
-    const layer = layerRef.current;
-    if (!L || !map || !layer) return;
-    const el = containerRef.current;
-    if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
-    layer.clearLayers();
-    const { pins: list, selectedId: sel } = state.current;
+  stateRef.current = { pins, selectedId, onSelect };
+  userRef.current = userPosition;
 
+  const isVisible = useCallback(() => {
+    const element = containerRef.current;
+    return Boolean(element && element.clientWidth > 0 && element.clientHeight > 0);
+  }, []);
+
+  const renderMarkers = useCallback(() => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    const layer = markerLayerRef.current;
+    if (!L || !map || !layer || !isVisible()) return;
+
+    layer.clearLayers();
+
+    const visiblePins = stateRef.current.pins.filter((pin) =>
+      insideIraq(pin.lat, pin.lng),
+    );
     const groups: { members: MapPin[]; x: number; y: number }[] = [];
-    for (const pin of list) {
-      const p = map.latLngToLayerPoint([pin.lat, pin.lng]);
-      if (pin.id === sel) {
-        groups.push({ members: [pin], x: p.x, y: p.y });
+
+    for (const pin of visiblePins) {
+      const point = map.latLngToLayerPoint([pin.lat, pin.lng]);
+      if (pin.id === stateRef.current.selectedId) {
+        groups.push({ members: [pin], x: point.x, y: point.y });
         continue;
       }
-      const hit = groups.find(
-        (g) => g.members[0]!.id !== sel && Math.hypot(g.x - p.x, g.y - p.y) < CLUSTER_RADIUS,
+
+      const nearby = groups.find(
+        (group) =>
+          group.members[0]?.id !== stateRef.current.selectedId &&
+          Math.hypot(group.x - point.x, group.y - point.y) < CLUSTER_RADIUS,
       );
-      if (hit) hit.members.push(pin);
-      else groups.push({ members: [pin], x: p.x, y: p.y });
+
+      if (nearby) nearby.members.push(pin);
+      else groups.push({ members: [pin], x: point.x, y: point.y });
     }
 
-    for (const g of groups) {
-      if (g.members.length === 1) {
-        const pin = g.members[0]!;
-        const active = pin.id === sel;
-        const html =
-          pin.kind === "office"
-            ? `<span class="atlas-pin atlas-pin-office${active ? " is-active" : ""}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M10 21v-5h4v5"/></svg></span>`
-            : `<span class="atlas-pin atlas-pin-candidate${active ? " is-active" : ""}">${esc(pin.initials ?? "•")}</span>`;
-        const size = pin.kind === "office" ? 38 : 32;
-        const marker = L.marker([pin.lat, pin.lng], {
+    for (const group of groups) {
+      if (group.members.length === 1) {
+        const pin = group.members[0]!;
+        const active = pin.id === stateRef.current.selectedId;
+        const isOffice = pin.kind === "office";
+        const html = isOffice
+          ? `<span class="atlas-pin atlas-pin-office${active ? " is-active" : ""}" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M10 21v-5h4v5"/></svg></span>`
+          : `<span class="atlas-pin atlas-pin-candidate${active ? " is-active" : ""}" aria-hidden="true">${esc(pin.initials ?? "•")}</span>`;
+        const size = isOffice ? 40 : 34;
+
+        L.marker([pin.lat, pin.lng], {
           icon: L.divIcon({
             className: "atlas-pin-shell",
             html,
             iconSize: [size, size],
-            iconAnchor: pin.kind === "office" ? [size / 2, size] : [size / 2, size / 2],
+            iconAnchor: isOffice ? [size / 2, size] : [size / 2, size / 2],
           }),
-          zIndexOffset: active ? 1000 : pin.kind === "office" ? 100 : 0,
+          zIndexOffset: active ? 1200 : isOffice ? 100 : 0,
           keyboard: true,
           title: pin.label,
         })
-          .bindTooltip(`<strong>${esc(pin.label)}</strong>${pin.sub ? `<br/><small>${esc(pin.sub)}</small>` : ""}`, {
-            direction: "top",
-            offset: [0, pin.kind === "office" ? -size : -size / 2],
-          })
-          .on("click", () => state.current.onSelect?.(pin.id));
-        layer.addLayer(marker);
+          .bindTooltip(
+            `<strong>${esc(pin.label)}</strong>${pin.sub ? `<br><small>${esc(pin.sub)}</small>` : ""}`,
+            { direction: "top", offset: [0, -size / 2] },
+          )
+          .on("click", () => stateRef.current.onSelect?.(pin.id))
+          .addTo(layer);
       } else {
-        const latlngs = g.members.map((m) => L.latLng(m.lat, m.lng));
-        const center = L.latLngBounds(latlngs).getCenter();
-        const offices = g.members.filter((m) => m.kind === "office").length;
-        const n = g.members.length;
-        const marker = L.marker(center, {
+        const coordinates = group.members.map((member) =>
+          L.latLng(member.lat, member.lng),
+        );
+        const center = L.latLngBounds(coordinates).getCenter();
+        const officeCount = group.members.filter((member) => member.kind === "office").length;
+        const count = group.members.length;
+
+        L.marker(center, {
           icon: L.divIcon({
             className: "atlas-pin-shell",
-        
-    html: `
-  <span class="atlas-cluster">
-    <b>${n}</b>
-    <small>${offices ? "مكتب" : "أفراد"}</small>
-  </span>
-`,
-
-            iconSize: [52, 52],
-            iconAnchor: [26, 26],
+            html: `<span class="atlas-cluster"><b>${count}</b><small>${officeCount ? "مكتب" : "أفراد"}</small></span>`,
+            iconSize: [54, 54],
+            iconAnchor: [27, 27],
           }),
-          title: `${n} موقع`,
+          title: `${count} موقع`,
           keyboard: true,
-        }).on("click", () => {
-          const bounds = L.latLngBounds(latlngs);
-          const target = map.getBoundsZoom(bounds.pad(0.4));
-          if (target <= map.getZoom()) {
-  map.flyTo(
-    center,
-    Math.min(map.getZoom() + 2, 18),
-    { duration: 0.7, easeLinearity: 0.18 }
-  );
-} else {
-  map.flyToBounds(bounds.pad(0.4), {
-    duration: 0.75,
-    maxZoom: 16,
-    easeLinearity: 0.18,
-  });
-}
-
-        });
-        layer.addLayer(marker);
+        })
+          .on("click", () => {
+            const bounds = L.latLngBounds(coordinates).pad(0.35);
+            map.flyToBounds(bounds, {
+              duration: 0.65,
+              maxZoom: 15,
+              easeLinearity: 0.2,
+            });
+          })
+          .addTo(layer);
       }
     }
-  };
+  }, [isVisible]);
 
-  // Create the map once.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const mod = await import("leaflet");
-      const L = (mod.default ?? mod) as typeof import("leaflet");
+    let resizeObserver: ResizeObserver | undefined;
+
+    const initialize = async () => {
+      const module = await import("leaflet");
+      const L = (module.default ?? module) as typeof import("leaflet");
       if (cancelled || !containerRef.current || mapRef.current) return;
-      LRef.current = L;
+
+      leafletRef.current = L;
       const map = L.map(containerRef.current, {
-        center: [33.2, 43.8],
-        zoom: 6,
-        minZoom: 5,
+        center: [33.15, 43.75],
+        zoom: 6.35,
+        minZoom: 5.7,
+        maxZoom: 17,
+        maxBounds: L.latLngBounds(IRAQ_BOUNDS),
+        maxBoundsViscosity: 1,
         zoomControl: false,
         scrollWheelZoom: true,
         attributionControl: true,
+        preferCanvas: true,
+        zoomAnimation: true,
+        fadeAnimation: false,
+        markerZoomAnimation: true,
       });
+
       L.control.zoom({ position: "topright" }).addTo(map);
+
       L.tileLayer(
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  {
-    maxZoom: 19,
-    attribution: "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics",
-    keepBuffer: 4,
-    updateWhenIdle: true,
-    updateWhenZooming: false,
-  }
-).addTo(map);
-      layerRef.current = L.layerGroup().addTo(map);
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxZoom: 18,
+          attribution: "Tiles © Esri, Maxar, Earthstar Geographics",
+          keepBuffer: 2,
+          updateWhenIdle: true,
+          updateWhenZooming: false,
+          crossOrigin: true,
+        },
+      ).addTo(map);
+
+      // Darken all imagery outside the simplified Iraq silhouette.
+      // The hole reveals only the Iraqi territory while retaining satellite tiles.
+      const outerMask: [number, number][] = [
+        [29.0, 38.7], [29.0, 48.7], [37.5, 48.7], [37.5, 38.7], [29.0, 38.7],
+      ];
+      L.polygon([outerMask, IRAQ_OUTLINE], {
+        stroke: false,
+        fill: true,
+        fillColor: "#061B1A",
+        fillOpacity: 0.96,
+        fillRule: "evenodd",
+        interactive: false,
+        bubblingMouseEvents: false,
+      }).addTo(map);
+
+      markerLayerRef.current = L.layerGroup().addTo(map);
       userLayerRef.current = L.layerGroup().addTo(map);
-      map.on("zoomend", render);
       mapRef.current = map;
+
+      map.on("zoomend moveend", renderMarkers);
       setReady(true);
-      setTimeout(() => map.invalidateSize(), 150);
-    })();
-    const ro =
-      typeof ResizeObserver !== "undefined" && containerRef.current
-        ? new ResizeObserver(() => {
-            const map = mapRef.current;
-            if (!map || !isVisible()) return;
-            map.invalidateSize();
-            if (pendingRef.current) {
-              const kind = pendingRef.current;
-              pendingRef.current = null;
-              if (kind === "fit") fitAll();
-              else focusSelected();
-            }
-            render();
-          })
-        : null;
-    if (ro && containerRef.current) ro.observe(containerRef.current);
+
+      requestAnimationFrame(() => {
+        map.invalidateSize({ animate: false });
+        map.fitBounds(L.latLngBounds(IRAQ_BOUNDS), { padding: [8, 8], animate: false });
+        renderMarkers();
+      });
+
+      if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+        resizeObserver = new ResizeObserver(() => {
+          const currentMap = mapRef.current;
+          if (!currentMap || !isVisible()) return;
+          currentMap.invalidateSize({ animate: false });
+          renderMarkers();
+        });
+        resizeObserver.observe(containerRef.current);
+      }
+    };
+
+    void initialize();
+
     return () => {
       cancelled = true;
-      ro?.disconnect();
+      resizeObserver?.disconnect();
       mapRef.current?.remove();
       mapRef.current = null;
-      layerRef.current = null;
+      markerLayerRef.current = null;
       userLayerRef.current = null;
+      leafletRef.current = null;
       setReady(false);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isVisible, renderMarkers]);
 
-  // A hidden map (e.g. list tab on phones) has zero size; Leaflet computes NaN
-  // positions then, so camera moves are deferred until it becomes visible.
-  const pendingRef = useRef<"fit" | "select" | null>(null);
-  const isVisible = () => {
-    const el = containerRef.current;
-    return Boolean(el && el.clientWidth > 0 && el.clientHeight > 0);
-  };
-  const userRef = useRef(userPosition);
-  userRef.current = userPosition;
-
-  const fitAll = () => {
-    const L = LRef.current;
-    const map = mapRef.current;
-    if (!L || !map) return;
-    if (!isVisible()) {
-      pendingRef.current = "fit";
-      return;
-    }
-    const pts: [number, number][] = state.current.pins.map((p) => [p.lat, p.lng]);
-    const u = userRef.current;
-    if (u) pts.push([u.lat, u.lng]);
-    if (pts.length > 1) map.flyToBounds(L.latLngBounds(pts).pad(0.25), { duration: 0.6, maxZoom: 13 });
-    else if (pts.length === 1) map.flyTo(pts[0]!, 13, { duration: 0.6 });
-  };
-
-  const focusSelected = () => {
-    const map = mapRef.current;
-    if (!map) return;
-    const pin = state.current.pins.find((p) => p.id === state.current.selectedId);
-    if (!pin) return;
-    if (!isVisible()) {
-      pendingRef.current = "select";
-      return;
-    }
-    map.flyTo(
-  [pin.lat, pin.lng],
-  Math.max(map.getZoom(), 14),
-  {
-    duration: 0.75,
-    easeLinearity: 0.18,
-  }
-);
-  };
-
-  // Fit to the visible pins whenever the set of pins changes.
-  const pinKey = pins.map((p) => p.id).join(",");
   useEffect(() => {
     if (!ready || !mapRef.current) return;
-    if (!state.current.selectedId) fitAll();
-    if (isVisible()) render();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinKey, ready, userPosition]);
+    renderMarkers();
+  }, [pins, selectedId, ready, renderMarkers]);
 
-  // Re-render markers and focus the selection.
   useEffect(() => {
-    if (!ready || !mapRef.current) return;
-    if (isVisible()) render();
-    focusSelected();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, ready]);
-  
-  // User location marker.
-  useEffect(() => {
-    const L = LRef.current;
+    const L = leafletRef.current;
+    const map = mapRef.current;
     const layer = userLayerRef.current;
-
-    if (!ready || !L || !layer) return;
+    if (!ready || !L || !map || !layer) return;
 
     layer.clearLayers();
+    if (!userPosition || !insideIraq(userPosition.lat, userPosition.lng)) return;
 
-    if (!userPosition) return;
-
-    const marker = L.marker(
-      [userPosition.lat, userPosition.lng],
-      {
-        icon: L.divIcon({
-          className: "atlas-user-pin-shell",
-          html: `
-            <span class="atlas-user-pin">
-              <span class="atlas-user-pin-pulse"></span>
-              <span class="atlas-user-pin-dot"></span>
-            </span>
-          `,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        }),
-        zIndexOffset: 2000,
-        keyboard: true,
-        title: "موقعك الحالي",
-      }
-    );
-
-    marker.bindTooltip("موقعك الحالي", {
-      direction: "top",
-      offset: [0, -14],
-    });
-
-    marker.addTo(layer);
+    L.circleMarker([userPosition.lat, userPosition.lng], {
+      radius: 8,
+      color: "#FFFFFF",
+      weight: 3,
+      fillColor: "#19C58B",
+      fillOpacity: 1,
+      bubblingMouseEvents: false,
+    })
+      .bindTooltip("موقعك الحالي", { direction: "top", offset: [0, -8] })
+      .addTo(layer);
   }, [userPosition, ready]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    const pin = stateRef.current.pins.find(
+      (item) => item.id === selectedId && insideIraq(item.lat, item.lng),
+    );
+    if (!ready || !map || !pin) return;
+
+    map.flyTo([pin.lat, pin.lng], Math.max(map.getZoom(), 13), {
+      duration: 0.55,
+      easeLinearity: 0.22,
+    });
+  }, [selectedId, ready]);
+
+  const showIraq = () => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    if (!L || !map) return;
+    map.flyToBounds(L.latLngBounds(IRAQ_BOUNDS), {
+      padding: [8, 8],
+      duration: 0.55,
+    });
+  };
 
   return (
-  <div
-    className={cnMapWrapper(className)}
-  >
-    <div
-      ref={containerRef}
-      dir="ltr"
-      role="application"
-      aria-label="خريطة المكاتب والمرشحين"
-      className="h-full w-full"
-    />
-
-    <button
-      type="button"
-      onClick={fitAll}
-      disabled={!ready || pins.length === 0}
-      aria-label="إظهار جميع المواقع"
-      title="إظهار جميع المواقع"
-      className="atlas-reset-map"
-    >
-      <span aria-hidden="true">⌖</span>
-      <span>عرض الكل</span>
-    </button>
-  </div>
-);
-}
-
-function cnMapWrapper(className?: string) {
-  return `atlas-map-wrapper relative ${className ?? "h-[360px] w-full"}`;
+    <div className={`atlas-map-wrapper relative ${className ?? "h-[560px] w-full"}`}>
+      <div
+        ref={containerRef}
+        dir="ltr"
+        role="application"
+        aria-label="خريطة العراق للمكاتب والمرشحين"
+        className="h-full w-full"
+      />
+      <button
+        type="button"
+        onClick={showIraq}
+        disabled={!ready}
+        aria-label="إظهار العراق بالكامل"
+        title="إظهار العراق بالكامل"
+        className="atlas-reset-map"
+      >
+        <span aria-hidden="true">⌖</span>
+        <span>العراق بالكامل</span>
+      </button>
+    </div>
+  );
 }
 
 export default OfficesMap;
