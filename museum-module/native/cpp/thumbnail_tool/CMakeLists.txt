@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(dcl_museum_image_tool LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(OpenCV REQUIRED COMPONENTS core imgcodecs imgproc)
+add_executable(museum_thumbnail main.cpp)
+target_link_libraries(museum_thumbnail PRIVATE ${OpenCV_LIBS})
