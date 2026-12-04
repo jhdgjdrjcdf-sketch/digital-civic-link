@@ -201,6 +201,14 @@ export function AppShell({
                 </Link>
               ) : null}
 
+
+              <Link
+  to="/museum"
+  className="..."
+>
+  <Landmark size={20} />
+  <span>متحف إنجازات التجمع</span>
+</Link>
               <Link
                 to={session ? "/account" : "/auth"}
                 aria-label={session ? "Your account" : "Sign in"}
