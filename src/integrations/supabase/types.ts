@@ -100,6 +100,31 @@ export type Database = {
         }
         Relationships: []
       }
+      avatar_profiles: {
+        Row: {
+          avatar_config: NonNullable<Json>
+          created_at: string
+          model_path: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          avatar_config?: NonNullable<Json>
+          created_at?: string
+          model_path?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          avatar_config?: NonNullable<Json>
+          created_at?: string
+          model_path?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       certificates: {
         Row: {
           course_id: string

@@ -78,6 +78,13 @@
       "when": 1796430682784,
       "tag": "0010_restrict_public_image_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796431034243,
+      "tag": "0011_avatar_profiles",
+      "breakpoints": true
     }
   ]
 }
