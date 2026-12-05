@@ -14,11 +14,13 @@ import { Route as AccountRouteImport } from './routes/account'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AvatarStudioRouteImport } from './routes/avatar-studio'
 import { Route as CouncilRouteImport } from './routes/council'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as ForumRouteImport } from './routes/forum'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as MoreRouteImport } from './routes/more'
+import { Route as MuseumRouteImport } from './routes/museum'
 import { Route as NewsRouteImport } from './routes/news'
 import { Route as OfficesRouteImport } from './routes/offices'
 import { Route as PollsRouteImport } from './routes/polls'
@@ -66,6 +68,11 @@ const AuthRoute = AuthRouteImport.update({
   path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AvatarStudioRoute = AvatarStudioRouteImport.update({
+  id: '/avatar-studio',
+  path: '/avatar-studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CouncilRoute = CouncilRouteImport.update({
   id: '/council',
   path: '/council',
@@ -89,6 +96,11 @@ const MembershipRoute = MembershipRouteImport.update({
 const MoreRoute = MoreRouteImport.update({
   id: '/more',
   path: '/more',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MuseumRoute = MuseumRouteImport.update({
+  id: '/museum',
+  path: '/museum',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NewsRoute = NewsRouteImport.update({
@@ -204,11 +216,13 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/assistant': typeof AssistantRoute
   '/auth': typeof AuthRoute
+  '/avatar-studio': typeof AvatarStudioRoute
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
   '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
+  '/museum': typeof MuseumRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
@@ -237,11 +251,13 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/assistant': typeof AssistantRoute
   '/auth': typeof AuthRoute
+  '/avatar-studio': typeof AvatarStudioRoute
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
   '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
+  '/museum': typeof MuseumRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
@@ -271,11 +287,13 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/assistant': typeof AssistantRoute
   '/auth': typeof AuthRoute
+  '/avatar-studio': typeof AvatarStudioRoute
   '/council': typeof CouncilRoute
   '/events': typeof EventsRouteWithChildren
   '/forum': typeof ForumRoute
   '/membership': typeof MembershipRouteWithChildren
   '/more': typeof MoreRoute
+  '/museum': typeof MuseumRoute
   '/news': typeof NewsRouteWithChildren
   '/offices': typeof OfficesRoute
   '/polls': typeof PollsRoute
@@ -306,11 +324,13 @@ export interface FileRouteTypes {
     | '/admin'
     | '/assistant'
     | '/auth'
+    | '/avatar-studio'
     | '/council'
     | '/events'
     | '/forum'
     | '/membership'
     | '/more'
+    | '/museum'
     | '/news'
     | '/offices'
     | '/polls'
@@ -339,11 +359,13 @@ export interface FileRouteTypes {
     | '/admin'
     | '/assistant'
     | '/auth'
+    | '/avatar-studio'
     | '/council'
     | '/events'
     | '/forum'
     | '/membership'
     | '/more'
+    | '/museum'
     | '/news'
     | '/offices'
     | '/polls'
@@ -372,11 +394,13 @@ export interface FileRouteTypes {
     | '/admin'
     | '/assistant'
     | '/auth'
+    | '/avatar-studio'
     | '/council'
     | '/events'
     | '/forum'
     | '/membership'
     | '/more'
+    | '/museum'
     | '/news'
     | '/offices'
     | '/polls'
@@ -406,11 +430,13 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AssistantRoute: typeof AssistantRoute
   AuthRoute: typeof AuthRoute
+  AvatarStudioRoute: typeof AvatarStudioRoute
   CouncilRoute: typeof CouncilRoute
   EventsRoute: typeof EventsRouteWithChildren
   ForumRoute: typeof ForumRoute
   MembershipRoute: typeof MembershipRouteWithChildren
   MoreRoute: typeof MoreRoute
+  MuseumRoute: typeof MuseumRoute
   NewsRoute: typeof NewsRouteWithChildren
   OfficesRoute: typeof OfficesRoute
   PollsRoute: typeof PollsRoute
@@ -467,6 +493,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/avatar-studio': {
+      id: '/avatar-studio'
+      path: '/avatar-studio'
+      fullPath: '/avatar-studio'
+      preLoaderRoute: typeof AvatarStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/council': {
       id: '/council'
       path: '/council'
@@ -500,6 +533,13 @@ declare module '@tanstack/react-router' {
       path: '/more'
       fullPath: '/more'
       preLoaderRoute: typeof MoreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/museum': {
+      id: '/museum'
+      path: '/museum'
+      fullPath: '/museum'
+      preLoaderRoute: typeof MuseumRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/news': {
@@ -693,11 +733,13 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AssistantRoute: AssistantRoute,
   AuthRoute: AuthRoute,
+  AvatarStudioRoute: AvatarStudioRoute,
   CouncilRoute: CouncilRoute,
   EventsRoute: EventsRouteWithChildren,
   ForumRoute: ForumRoute,
   MembershipRoute: MembershipRouteWithChildren,
   MoreRoute: MoreRoute,
+  MuseumRoute: MuseumRoute,
   NewsRoute: NewsRouteWithChildren,
   OfficesRoute: OfficesRoute,
   PollsRoute: PollsRoute,

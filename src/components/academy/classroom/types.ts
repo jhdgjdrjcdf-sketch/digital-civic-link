@@ -29,5 +29,5 @@ export interface ClassroomSceneProps {
   seats: ClassroomSeat[];
   selectedSeatId: string | null;
   onSeatSelect: (seatId: string) => void;
-  avatar?: AcademyAvatar;
+  avatar?: AcademyAvatar | undefined;
 }

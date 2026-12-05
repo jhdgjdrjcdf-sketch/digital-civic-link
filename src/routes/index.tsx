@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowUpLeft,
+  Landmark,
   BarChart3,
   Bot,
   CalendarDays,
@@ -33,8 +34,6 @@ import {
 
 
 
-import { Link } from "@tanstack/react-router";
-import { Landmark, ArrowUpLeft } from "lucide-react";
 
 export function VirtualMuseumCard() {
   return (

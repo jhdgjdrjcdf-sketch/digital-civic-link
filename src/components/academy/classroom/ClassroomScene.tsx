@@ -70,7 +70,7 @@ export function ClassroomScene({ seats, selectedSeatId, onSeatSelect, avatar }: 
     for (const seat of seats) {
       const desk = new THREE.Mesh(seatGeometry, seatMaterial.clone());
       desk.position.set(seat.position_x, 1.05, seat.position_z);
-      desk.userData.seatId = seat.id;
+      desk.userData['seatId'] = seat.id;
       desk.castShadow = true;
       desk.receiveShadow = true;
       scene.add(desk);
@@ -113,7 +113,7 @@ export function ClassroomScene({ seats, selectedSeatId, onSeatSelect, avatar }: 
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
       const hit = raycaster.intersectObjects([...seatMeshes.values()], false)[0];
-      const seatId = hit?.object.userData.seatId as string | undefined;
+      const seatId = hit?.object.userData['seatId'] as string | undefined;
       if (seatId) callbackRef.current(seatId);
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);

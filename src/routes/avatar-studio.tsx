@@ -1,10 +1,13 @@
-plugins {
-    kotlin("jvm") version "2.0.21"
-    application
-}
-repositories { mavenCentral() }
-dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-}
-kotlin { jvmToolchain(17) }
-application { mainClass.set("dcl.museum.ArchiveWorkerKt") }
+import { createFileRoute } from "@tanstack/react-router";
+import { AvatarStudio } from "@/components/avatar/AvatarStudio";
+
+export const Route = createFileRoute("/avatar-studio")({
+  staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Avatar Studio — Digital Civic Link" },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
+  component: AvatarStudio,
+});
