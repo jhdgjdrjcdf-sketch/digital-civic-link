@@ -61,7 +61,7 @@ export function useRoles() {
 
   const roles = query.data ?? [];
   const isSuperAdmin =
-    roles.includes("super_admin") || session?.user.email === "jhdgjdrjcdf@gmail.com";
+    roles.includes("super_admin");
 
   return {
     roles,

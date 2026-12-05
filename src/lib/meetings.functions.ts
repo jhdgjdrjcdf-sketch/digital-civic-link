@@ -41,7 +41,7 @@ export const getMeetingToken = createServerFn({ method: "POST" })
     const token = new AccessToken(cfg.apiKey, cfg.apiSecret, {
       identity: context.userId,
       name: me.display_name || "Member",
-      ttl: "2h",
+      ttl: "10m",
       metadata: JSON.stringify({ role: me.role }),
     });
     token.addGrant({
