@@ -1,0 +1,26 @@
+using System.ComponentModel.DataAnnotations;
+
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "DCL Academy Validation" }));
+
+// This optional service validates non-secret classroom metadata only.
+// It does not create reservations or bypass Supabase Auth/RLS.
+app.MapPost("/api/classroom/validate", (ClassroomAssetRequest request) =>
+{
+    if (string.IsNullOrWhiteSpace(request.AssetPath) || request.AssetPath.Length > 500)
+        return Results.ValidationProblem(new Dictionary<string, string[]> { ["assetPath"] = ["Asset path is required and must be under 500 characters."] });
+    if (!request.AssetPath.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { error = "Only GLB classroom assets are accepted by this validator." });
+    if (request.DeclaredSeatCount is < 1 or > 300)
+        return Results.BadRequest(new { error = "Declared seat count must be between 1 and 300." });
+    return Results.Ok(new { valid = true, request.DeclaredSeatCount, format = "glb", note = "Metadata accepted; inspect the actual asset in the client pipeline." });
+});
+
+app.Run();
+
+record ClassroomAssetRequest(
+    [Required] string AssetPath,
+    [Range(1, 300)] int DeclaredSeatCount
+);
