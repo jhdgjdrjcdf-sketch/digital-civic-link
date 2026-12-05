@@ -3,6 +3,7 @@ import { GraduationCap } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { getPublicMediaUrl } from "@/lib/public-media.functions";
 
 export const ACADEMY_BUCKET = "academy-media";
 
@@ -17,8 +18,10 @@ export function useAcademyFileUrl(path?: string | null) {
       const { data, error } = await supabase.storage
         .from(ACADEMY_BUCKET)
         .createSignedUrl(path as string, 60 * 60);
-      if (error) throw error;
-      return data.signedUrl;
+      if (!error && data) return data.signedUrl;
+      // Learners and visitors get a link only for published course covers.
+      const res = await getPublicMediaUrl({ data: { bucket: ACADEMY_BUCKET, path: path as string } });
+      return res.url ?? null;
     },
     initialData: isExternal ? (path as string) : undefined,
   });

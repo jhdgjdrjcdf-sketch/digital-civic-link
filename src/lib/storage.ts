@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
+import { getPublicMediaUrl } from "@/lib/public-media.functions";
 
 export const OFFICE_BUCKET = "office-images";
 
@@ -14,8 +15,10 @@ export function useSignedUrl(path?: string | null) {
       const { data, error } = await supabase.storage
         .from(OFFICE_BUCKET)
         .createSignedUrl(path as string, 60 * 60);
-      if (error) throw error;
-      return data.signedUrl;
+      if (!error && data) return data.signedUrl;
+      // Visitors without staff access get a link only for publicly shown images.
+      const res = await getPublicMediaUrl({ data: { bucket: OFFICE_BUCKET, path: path as string } });
+      return res.url ?? null;
     },
   });
 }
