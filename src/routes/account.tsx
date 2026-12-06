@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Award, LogOut } from "lucide-react";
 
+import { AvatarStudio } from "@/components/avatar/AvatarStudio";
 import { AppShell } from "@/components/AppShell";
 import { EmptyState, LoadingList, SectionTitle } from "@/components/States";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,12 @@ function AccountPage() {
           >
             <LogOut className="size-4" /> Sign out
           </Button>
+        </section>
+        <section>
+          <SectionTitle title="Your avatar" />
+          <div className="card-soft overflow-hidden">
+            <AvatarStudio />
+          </div>
         </section>
         <section>
           <SectionTitle title="Your certificates" />
