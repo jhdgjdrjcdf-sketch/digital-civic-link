@@ -13,9 +13,22 @@ function Exhibit({item,onSelect}:{item:MuseumExhibit;onSelect:(x:MuseumExhibit)=
   <pointLight position={[0,1.2,1]} intensity={.5} distance={4} color={item.color}/>
  </group>;
 }
+const touchMove = { forward: 0 };
 function WalkController() {
- const { camera } = useThree();
+ const { camera, gl } = useThree();
  const pressed = useRef(new Set<string>());
+ useEffect(() => {
+  const el = gl.domElement; let last: {x:number;y:number}|null = null;
+  const euler = new THREE.Euler(0,0,0,'YXZ');
+  const down = (e: PointerEvent) => { if (e.pointerType !== 'mouse') last = {x:e.clientX,y:e.clientY}; };
+  const move = (e: PointerEvent) => { if (!last) return; euler.setFromQuaternion(camera.quaternion);
+   euler.y += (e.clientX-last.x)*0.005; euler.x = THREE.MathUtils.clamp(euler.x+(e.clientY-last.y)*0.004,-1.2,1.2);
+   camera.quaternion.setFromEuler(euler); last = {x:e.clientX,y:e.clientY}; };
+  const up = () => { last = null; };
+  el.style.touchAction = 'none';
+  el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+ }, [camera, gl]);
  useEffect(() => {
   const down = (e: KeyboardEvent) => pressed.current.add(e.key.toLowerCase());
   const up = (e: KeyboardEvent) => pressed.current.delete(e.key.toLowerCase());
@@ -28,6 +41,7 @@ function WalkController() {
   const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
   if (keys.has('w') || keys.has('arrowup')) camera.position.addScaledVector(forward, speed);
   if (keys.has('s') || keys.has('arrowdown')) camera.position.addScaledVector(forward, -speed);
+  if (touchMove.forward) camera.position.addScaledVector(forward, speed * touchMove.forward);
   if (keys.has('d')) camera.position.addScaledVector(right, speed);
   if (keys.has('a')) camera.position.addScaledVector(right, -speed);
   camera.position.x = THREE.MathUtils.clamp(camera.position.x, -7.7, 7.7);
@@ -47,7 +61,7 @@ function Gallery({onSelect}:{onSelect:(x:MuseumExhibit)=>void}) {
   <mesh position={[9,3.8,-2]}><boxGeometry args={[.5,7.6,22]}/><meshStandardMaterial color="#123047"/></mesh>
   {Array.from({length:8},(_,i)=><mesh key={i} position={[-7+(i%4)*4.65,1.8,-10+Math.floor(i/4)*9]}><cylinderGeometry args={[.28,.36,3.6,12]}/><meshStandardMaterial color="#b69a68"/></mesh>)}
   {exhibits.map(x=><Exhibit key={x.id} item={x} onSelect={onSelect}/>)}
-  <PointerLockControls selector=".museum-enter"/>
+  {typeof window !== 'undefined' && !window.matchMedia('(pointer: coarse)').matches && <PointerLockControls selector=".museum-enter"/>}
  </>;
 }
 function Report({item,onClose}:{item:MuseumExhibit;onClose:()=>void}) {
@@ -55,6 +69,6 @@ function Report({item,onClose}:{item:MuseumExhibit;onClose:()=>void}) {
 }
 export default function VirtualMuseum(){
  const [selected,setSelected]=useState<MuseumExhibit|null>(null);const [entered,setEntered]=useState(false);
- return <main className="virtual-museum" dir="rtl"><header className="museum-topbar"><div><span className="museum-mark">ف ز</span><div><strong>متحف إنجازات التجمع</strong><small>أرشيف مؤسسي تفاعلي</small></div></div><a href="/" className="museum-back">العودة إلى المنصة</a></header><section className="museum-stage"><Canvas camera={{position:[0,1.65,7],fov:68}} dpr={[1,1.5]} gl={{antialias:true,powerPreference:'high-performance'}}><Suspense fallback={null}><Gallery onSelect={setSelected}/></Suspense></Canvas>{!entered&&<div className="museum-welcome"><span>AL-FAW ZAKHO · VIRTUAL ARCHIVE</span><h1>ذاكرة الإنجاز، مساحة للاستكشاف</h1><p>تجوّل بين القاعات، اقترب من المعروضات، وافتح تقاريرها ووثائقها.</p><button className="museum-enter" onClick={()=>setEntered(true)}>ابدأ زيارة المتحف</button><small>الكمبيوتر: WASD للحركة · الفأرة للنظر · ESC لتحرير المؤشر</small></div>}<div className="museum-hud"><span>● متحف افتراضي</span><span>{exhibits.length} معروضات تجريبية</span></div>{selected&&<Report item={selected} onClose={()=>setSelected(null)}/>}</section></main>;
+ return <main className="virtual-museum" dir="rtl"><header className="museum-topbar"><div><span className="museum-mark">ف ز</span><div><strong>متحف إنجازات التجمع</strong><small>أرشيف مؤسسي تفاعلي</small></div></div><a href="/" className="museum-back">العودة إلى المنصة</a></header><section className="museum-stage"><div className="museum-canvas" data-testid="museum-canvas"><Canvas onCreated={({gl})=>gl.domElement.parentElement?.closest('.museum-canvas')?.setAttribute('data-scene-ready','true')} camera={{position:[0,1.65,7],fov:68}} dpr={[1,1.5]} gl={{antialias:true,powerPreference:'high-performance'}}><Suspense fallback={null}><Gallery onSelect={setSelected}/></Suspense></Canvas></div>{!entered&&<div className="museum-welcome"><span>AL-FAW ZAKHO · VIRTUAL ARCHIVE</span><h1>ذاكرة الإنجاز، مساحة للاستكشاف</h1><p>تجوّل بين القاعات، اقترب من المعروضات، وافتح تقاريرها ووثائقها.</p><button className="museum-enter" onClick={()=>setEntered(true)}>ابدأ زيارة المتحف</button><small>الكمبيوتر: WASD للحركة · الفأرة للنظر · الهاتف: اسحب للنظر وأزرار للحركة</small></div>}{entered&&<div className="museum-touch" aria-label="أزرار الحركة">{([[1,'تقدّم ▲'],[-1,'تراجع ▼']] as const).map(([v,l])=><button key={v} onPointerDown={()=>{touchMove.forward=v}} onPointerUp={()=>{touchMove.forward=0}} onPointerLeave={()=>{touchMove.forward=0}} onPointerCancel={()=>{touchMove.forward=0}}>{l}</button>)}</div>}<div className="museum-hud"><span>● متحف افتراضي</span><span>{exhibits.length} معروضات تجريبية</span></div>{selected&&<Report item={selected} onClose={()=>setSelected(null)}/>}</section></main>;
 }
  
