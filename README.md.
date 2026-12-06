@@ -1,0 +1,18 @@
+# Iraqi Museum 3D Environment — replacement files
+
+## Files
+- `MuseumEnvironment.tsx`: creates a detailed Mesopotamian-inspired museum environment using Three.js.
+- `INTEGRATION.md`: safe integration instructions.
+
+## Important
+This is a scene environment module, not a replacement for your museum page.
+It intentionally does not create a renderer, camera, animation loop, or movement controls.
+That allows your existing navigation and exhibition interactions to remain intact.
+
+## Dependency
+Requires `three` and its TypeScript types if your project does not already include them.
+
+## Integration
+Find the existing Three.js scene creation code in the museum page/component.
+Import `buildIraqiMuseumEnvironment` and `disposeMuseumEnvironment`, then add the returned group
+to the existing scene. See `INTEGRATION.md`.
