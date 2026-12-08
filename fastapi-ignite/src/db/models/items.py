@@ -6,7 +6,7 @@ from typing import Optional
 from sqlalchemy import String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.db.base import Base, TableNameMixin, TimestampMixin, UUIDMixin
+from src.db.Base import Base, TableNameMixin, TimestampMixin, UUIDMixin
 
 
 class Item(Base, UUIDMixin, TableNameMixin, TimestampMixin):

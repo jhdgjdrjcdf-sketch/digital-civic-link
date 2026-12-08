@@ -8,10 +8,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db_session
+from src.api.deps import get_api_key, get_db_session
 from src.cache import CacheBackend, cached, get_cache
+from src.cache.backends.base import scan_all_keys
 from src.core.config import settings
-from src.schemas.item import ItemCreate, ItemResponse, ItemUpdate
+from src.schemes.items import ItemCreate, ItemResponse, ItemUpdate
 from src.services.item_service import ItemService
 from src.services.cached_item_service import CachedItemService
 
@@ -28,6 +29,7 @@ router = APIRouter(
     status_code=status.HTTP_201_CREATED,
     summary="Create a new item",
     description="Create a new item with the provided information",
+    dependencies=[Depends(get_api_key)],
 )
 async def create_item(
     item_data: ItemCreate, 
@@ -85,6 +87,7 @@ async def list_items(
     response_model=ItemResponse,
     summary="Update item",
     description="Update an existing item's information",
+    dependencies=[Depends(get_api_key)],
 )
 async def update_item(
     item_id: uuid.UUID,
@@ -103,6 +106,7 @@ async def update_item(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete item",
     description="Delete an existing item",
+    dependencies=[Depends(get_api_key)],
 )
 async def delete_item(
     item_id: uuid.UUID,
@@ -129,9 +133,14 @@ async def search_items(
     """
     Search for items
     """
-    items = await ItemService.search_items(
-        db=db, search_term=q, skip=skip, limit=limit
-    )
+    search_term = q.strip()
+    if not search_term:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Search query must contain non-whitespace characters",
+        )
+
+    items = await ItemService.search_items(db=db, search_term=search_term, skip=skip, limit=limit)
     return items
 
 
@@ -168,6 +177,7 @@ async def get_cached_item(
     "/cache/clear",
     summary="Clear item cache",
     description="Clear all cached items to test cache invalidation",
+    dependencies=[Depends(get_api_key)],
 )
 async def clear_item_cache(
     cache: CacheBackend = Depends(get_cache),
@@ -179,21 +189,14 @@ async def clear_item_cache(
     by scanning for keys with a pattern and deleting them.
     """
     # Scan for all item cache keys
-    cursor = "0"
+    keys = set()
+    for pattern in ("item:*", "items:*", "direct:item:*"):
+        keys.update(await scan_all_keys(cache, pattern, 100))
+
+    all_keys = list(keys)
     deleted_keys = 0
-    
-    # Scan in batches
-    while cursor != "0" or deleted_keys == 0:  # Continue until we complete a full scan
-        cursor, keys = await cache.scan(cursor, "item:*", 100)
-        
-        if keys:
-            # Delete found keys
-            count = await cache.delete(*keys)
-            deleted_keys += count
-            
-        # Exit if we've completed the scan
-        if cursor == "0" and deleted_keys > 0:
-            break
+    for offset in range(0, len(all_keys), 100):
+        deleted_keys += await cache.delete(*all_keys[offset:offset + 100])
             
     return {"message": f"Successfully cleared {deleted_keys} cached items", "deleted_count": deleted_keys}
 
@@ -213,6 +216,4 @@ async def get_cache_info() -> dict:
     return {
         "cache_backend_type": settings.CACHE_BACKEND_TYPE,
         "cache_ttl_seconds": settings.CACHE_TTL_SECONDS,
-        "file_cache_path": settings.CACHE_FILE_PATH if settings.CACHE_BACKEND_TYPE == "file" else None,
-        "redis_uri": str(settings.REDIS_URI) if settings.CACHE_BACKEND_TYPE == "redis" else None,
     }

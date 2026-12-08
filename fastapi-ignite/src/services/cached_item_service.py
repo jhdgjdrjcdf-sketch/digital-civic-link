@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.cache import CacheBackend, cached, invalidate_cache
-from src.db.models.item import Item
-from src.schemas.item import ItemCreate, ItemUpdate
+from src.db.models.items import Item
+from src.schemes.items import ItemCreate, ItemUpdate
 
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ class CachedItemService:
             "id": str(item.id),
             "name": item.name,
             "description": item.description,
-            "status": item.status,
+            "is_active": item.is_active,
             "created_at": item.created_at.isoformat(),
             "updated_at": item.updated_at.isoformat() if item.updated_at else None,
         }
@@ -107,7 +107,7 @@ class CachedItemService:
             "id": str(item.id),
             "name": item.name,
             "description": item.description,
-            "status": item.status,
+            "is_active": item.is_active,
             "created_at": item.created_at.isoformat(),
             "updated_at": item.updated_at.isoformat() if item.updated_at else None,
         }

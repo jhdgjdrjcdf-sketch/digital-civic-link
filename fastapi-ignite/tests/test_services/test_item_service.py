@@ -3,13 +3,15 @@ Tests for Item service functions
 """
 import uuid
 from unittest import mock
+from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ResourceNotFoundError
-from src.db.models.item import Item
-from src.schemas.item import ItemCreate, ItemUpdate
+from src.db.models.items import Item
+from src.schemes.items import ItemCreate, ItemUpdate
 from src.services.item_service import ItemService
 
 
@@ -131,7 +133,7 @@ async def test_search_items_service(test_db: AsyncSession) -> None:
     await test_db.commit()
     
     # Search for items
-    search_results = await ItemService.search_items(test_db, "search service")
+    search_results = await ItemService.search_items(test_db, "service")
     
     # Verify
     assert len(search_results) == 2
@@ -139,3 +141,35 @@ async def test_search_items_service(test_db: AsyncSession) -> None:
     assert "Search Service Widget" in names
     assert "Another Item" in names
     assert "Unrelated Item" not in names
+
+
+@pytest.mark.asyncio
+async def test_search_is_case_insensitive_substring_and_paginates():
+    db = AsyncMock(spec=AsyncSession)
+    result = mock.Mock()
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
+
+    assert await ItemService.search_items(db, "  MiXeD  ", skip=2, limit=5) == []
+
+    statement = db.execute.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+    assert "ILIKE" in str(compiled).upper()
+    assert "%MiXeD%" in compiled.params.values()
+    assert "LIMIT" in str(compiled).upper()
+    assert "OFFSET" in str(compiled).upper()
+
+
+@pytest.mark.asyncio
+async def test_search_escapes_wildcards_and_empty_terms_skip_query():
+    db = AsyncMock(spec=AsyncSession)
+    result = mock.Mock()
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
+
+    assert await ItemService.search_items(db, " %_ ") == []
+    assert "%\\%\\_%" in db.execute.await_args.args[0].compile().params.values()
+
+    db.reset_mock()
+    assert await ItemService.search_items(db, "  ") == []
+    db.execute.assert_not_awaited()

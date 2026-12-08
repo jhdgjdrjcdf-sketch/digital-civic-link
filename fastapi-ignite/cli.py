@@ -105,7 +105,7 @@ async def run_db_init():
     """
     Initialize the database
     """
-    from src.db.session import init_db
+    from src.db.season import init_db
     
     print("Initializing database...")
     await init_db()

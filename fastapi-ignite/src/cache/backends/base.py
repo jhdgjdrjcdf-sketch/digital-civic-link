@@ -5,6 +5,37 @@ import abc
 from typing import Any, Dict, List, Optional, Union
 
 
+def scan_cursor_is_complete(cursor: Any) -> bool:
+    """Return whether a Redis-compatible scan cursor represents completion."""
+    return (
+        cursor is None
+        or cursor == 0
+        or cursor == "0"
+        or cursor == b"0"
+        or cursor == ""
+        or cursor == b""
+    )
+
+
+async def scan_all_keys(cache: "CacheBackend", match: str, count: int) -> List[str]:
+    """Collect matching keys before callers mutate the cache."""
+    cursor: Any = "0"
+    seen_cursors = set()
+    keys = []
+
+    while True:
+        next_cursor, batch = await cache.scan(cursor, match, count)
+        keys.extend(batch)
+        if scan_cursor_is_complete(next_cursor):
+            return list(dict.fromkeys(keys))
+
+        cursor_token = next_cursor.decode("ascii") if isinstance(next_cursor, bytes) else str(next_cursor)
+        if cursor_token in seen_cursors:
+            raise RuntimeError("Cache scan cursor did not advance")
+        seen_cursors.add(cursor_token)
+        cursor = next_cursor
+
+
 class CacheBackend(abc.ABC):
     """
     Abstract base class for cache backends

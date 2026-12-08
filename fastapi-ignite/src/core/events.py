@@ -6,7 +6,7 @@ from typing import Callable
 
 from src.cache.backends.factory import init_cache_backend, close_cache_backend
 from src.core.config import settings
-from src.db.session import create_db_engine, dispose_db_engine
+from src.db.season import create_db_engine, dispose_db_engine
 from src.schedulers.scheduler import init_scheduler, shutdown_scheduler
 
 
@@ -22,14 +22,14 @@ def create_start_app_handler() -> Callable:
         Initialize services on application startup
         """
         logger.info("Executing application startup handler")
-          # Initialize database
+        # Initialize database
         await create_db_engine()
-        logger.info("Database connection established")
+        logger.info("Database engine initialized")
         
         # Initialize the cache backend
         await init_cache_backend()
         logger.info(f"Cache backend initialized (type: {settings.CACHE_BACKEND_TYPE})")
-          # Initialize scheduler if enabled in config and not in test mode
+        # Initialize scheduler if enabled in config and not in test mode
         if settings.ENV != "test" and settings.SCHEDULER_ENABLED:
             await init_scheduler()
             logger.info("Task scheduler initialized")
@@ -47,7 +47,8 @@ def create_stop_app_handler() -> Callable:
         """
         Cleanup services on application shutdown
         """
-        logger.info("Executing application shutdown handler")        # Shutdown scheduler if it was started
+        logger.info("Executing application shutdown handler")
+        # Shutdown scheduler if it was started
         if settings.ENV != "test" and settings.SCHEDULER_ENABLED:
             await shutdown_scheduler()
             logger.info("Task scheduler shutdown")

@@ -2,9 +2,11 @@
 File-based cache backend implementation
 """
 import asyncio
+import base64
+import binascii
+import fnmatch
 import json
 import logging
-import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -28,12 +30,13 @@ class FileBackend(CacheBackend):
     
     def __init__(self):
         self._cache_dir = Path(settings.CACHE_FILE_PATH)
+        self._key_dir = self._cache_dir / "keys-v2"
         self._lock = asyncio.Lock()
         
     async def init(self) -> None:
         """Initialize the file cache directory"""
         logger.info(f"Initializing file cache at {self._cache_dir}")
-        os.makedirs(self._cache_dir, exist_ok=True)
+        self._key_dir.mkdir(parents=True, exist_ok=True)
     
     async def close(self) -> None:
         """Close the file cache backend"""
@@ -42,14 +45,20 @@ class FileBackend(CacheBackend):
     
     def _get_path_for_key(self, key: str) -> Path:
         """Convert a cache key to a file path"""
-        # Create a file-system safe representation of the key
-        safe_key = key.replace(':', '_').replace('/', '_')
+        encoded_key = base64.urlsafe_b64encode(key.encode("utf-8")).decode("ascii")
+        return self._key_dir / f"{encoded_key}.json"
+
+    def _get_legacy_path_for_key(self, key: str) -> Path:
+        """Locate entries written by the previous lossy key encoding."""
+        safe_key = key.replace(":", "_").replace("/", "_")
         return self._cache_dir / f"{safe_key}.json"
     
     async def get(self, key: str) -> Optional[str]:
         """Get a value from the file cache"""
         try:
             path = self._get_path_for_key(key)
+            if not path.exists():
+                path = self._get_legacy_path_for_key(key)
             
             if not path.exists():
                 return None
@@ -84,6 +93,7 @@ class FileBackend(CacheBackend):
             path = self._get_path_for_key(key)
             
             async with self._lock:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 # Write the value to the cache file
                 async with aiofiles.open(path, 'w') as f:
                     await f.write(value)
@@ -115,16 +125,17 @@ class FileBackend(CacheBackend):
             async with self._lock:
                 for key in keys:
                     path = self._get_path_for_key(key)
-                    metadata_path = Path(f"{path}.meta")
-                    
-                    # Delete the cache file if it exists
-                    if path.exists():
-                        await aiofiles.os.remove(path)
+                    legacy_path = self._get_legacy_path_for_key(key)
+                    removed = False
+                    for candidate in (path, legacy_path):
+                        metadata_path = Path(f"{candidate}.meta")
+                        if candidate.exists():
+                            await aiofiles.os.remove(candidate)
+                            removed = True
+                        if metadata_path.exists():
+                            await aiofiles.os.remove(metadata_path)
+                    if removed:
                         deleted += 1
-                    
-                    # Delete the metadata file if it exists    
-                    if metadata_path.exists():
-                        await aiofiles.os.remove(metadata_path)
                         
             return deleted
         except Exception as e:
@@ -134,28 +145,24 @@ class FileBackend(CacheBackend):
     async def scan(self, cursor: Any, match: str, count: int) -> tuple[Any, List[str]]:
         """Scan the file cache for keys matching a pattern"""
         try:
-            import fnmatch
-            
-            # Convert Redis-style pattern to glob pattern
-            glob_pattern = match.replace('*', '?*')
-            
             # Use cursor as an offset
-            cursor = int(cursor) if cursor and cursor != b"0" else 0
-            
-            # List files in cache directory
-            files = list(self._cache_dir.glob("*.json"))
-            files = [f for f in files if not f.name.endswith('.meta.json')]
-            
-            # Extract keys from filenames
-            all_keys = [f.stem for f in files]
-            
-            # Filter keys by pattern
-            filtered_keys = []
-            for key in all_keys:
-                # Convert back from filesystem format to cache key format
-                original_key = key.replace('_', ':')
-                if fnmatch.fnmatch(original_key, glob_pattern):
-                    filtered_keys.append(original_key)
+            cursor = int(cursor) if cursor not in (None, "", b"", "0", b"0", 0) else 0
+
+            keys = set()
+            for path in self._key_dir.glob("*.json"):
+                try:
+                    encoded_key = path.stem.encode("ascii")
+                    key = base64.b64decode(
+                        encoded_key, altchars=b"-_", validate=True
+                    ).decode("utf-8")
+                    keys.add(key)
+                except (binascii.Error, UnicodeDecodeError):
+                    logger.warning("Ignoring invalid encoded file cache key")
+            for path in self._cache_dir.glob("*.json"):
+                # Legacy filenames cannot recover underscores that represented slashes.
+                keys.add(path.stem.replace("_", ":"))
+
+            filtered_keys = sorted(key for key in keys if fnmatch.fnmatch(key, match))
             
             # Apply pagination
             end_idx = min(cursor + count, len(filtered_keys))
@@ -167,7 +174,7 @@ class FileBackend(CacheBackend):
             return next_cursor, result_keys
         except Exception as e:
             logger.error(f"File cache SCAN error: {str(e)}")
-            return "0", []
+            raise
     
     async def flush(self) -> bool:
         """Clear all cached data in the file cache"""
@@ -179,12 +186,12 @@ class FileBackend(CacheBackend):
                 if self._cache_dir.exists():
                     for item in self._cache_dir.glob("*"):
                         if item.is_file():
-                            os.remove(item)
+                            await aiofiles.os.remove(item)
                         elif item.is_dir():
                             shutil.rmtree(item)
                     
                 # Recreate the cache directory
-                os.makedirs(self._cache_dir, exist_ok=True)
+                self._key_dir.mkdir(parents=True, exist_ok=True)
                 
             return True
         except Exception as e:

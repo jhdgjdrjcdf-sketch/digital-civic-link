@@ -2,10 +2,11 @@
 Scheduled job definitions
 """
 import logging
+from typing import NoReturn
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from src.services.item_service import ItemService
+from src.core.config import settings
 
 
 logger = logging.getLogger(__name__)
@@ -13,9 +14,14 @@ logger = logging.getLogger(__name__)
 
 def setup_jobs(scheduler: AsyncIOScheduler) -> None:
     """
-    Set up all scheduled jobs
+    Set up placeholder jobs only when explicitly enabled.
     """
-    # Example scheduled jobs with different interval types
+    if not settings.SCHEDULED_PLACEHOLDERS_ENABLED:
+        logger.warning(
+            "Placeholder scheduled jobs are disabled; no scheduled work was registered"
+        )
+        return
+
     scheduler.add_job(
         daily_report,
         trigger="cron",
@@ -45,54 +51,26 @@ def setup_jobs(scheduler: AsyncIOScheduler) -> None:
 
 
 async def daily_report() -> None:
-    """
-    Generate a daily report
-    """
-    try:
-        logger.info("Generating daily report")
-        # Actual implementation would go here
-    except Exception as e:
-        logger.error(f"Error generating daily report: {str(e)}")
+    _raise_unimplemented("daily_report")
 
 
 async def cleanup_inactive_items() -> None:
-    """
-    Archive or delete inactive items
-    """
-    try:
-        logger.info("Running inactive items cleanup job")
-        # Create an async session and call the service
-        # Implementation would require DB session from outside the scheduler
-        # db = await get_db().__anext__()
-        # await ItemService.cleanup_inactive_items(db)
-        logger.info("Inactive items cleanup completed")
-    except Exception as e:
-        logger.error(f"Error in cleanup job: {str(e)}")
+    _raise_unimplemented("cleanup_inactive_items")
 
 
 async def check_database_status() -> None:
-    """
-    Check database status and log metrics
-    """
-    try:
-        logger.info("Checking database status")
-        # Implementation would check database connection and statistics
-    except Exception as e:
-        logger.error(f"Error checking database status: {str(e)}")
+    _raise_unimplemented("check_database_status")
 
 
 # Additional example jobs
 async def update_cache_ttl() -> None:
-    """
-    Update cache TTL for frequently accessed items
-    """
-    logger.info("Updating cache TTLs for frequently accessed items")
-    # Implementation would extend TTL for frequently accessed cache items
+    _raise_unimplemented("update_cache_ttl")
     
     
 async def send_weekly_digest() -> None:
-    """
-    Send weekly digest emails to users
-    """
-    logger.info("Sending weekly digest emails")
-    # Implementation would generate and send weekly email summaries
+    _raise_unimplemented("send_weekly_digest")
+
+
+def _raise_unimplemented(job_name: str) -> NoReturn:
+    logger.warning("Scheduled job '%s' is a placeholder and is not implemented", job_name)
+    raise NotImplementedError(f"Scheduled job '{job_name}' is not implemented")
