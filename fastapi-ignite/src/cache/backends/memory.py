@@ -108,7 +108,7 @@ class MemoryBackend(CacheBackend):
             import fnmatch
             
             # Use cursor as an offset
-            cursor = int(cursor) if cursor and cursor != b"0" else 0
+            cursor = int(cursor) if cursor not in (None, "", b"", "0", b"0", 0) else 0
             
             async with self._lock:
                 # Get all keys, checking expiry at the same time

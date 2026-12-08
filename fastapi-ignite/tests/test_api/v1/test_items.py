@@ -8,7 +8,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models.item import Item
+from src.db.models.items import Item
 
 
 @pytest.mark.asyncio
@@ -63,7 +63,9 @@ async def test_read_item(client: AsyncClient, test_db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_nonexistent_item(client: AsyncClient) -> None:
+async def test_read_nonexistent_item(
+    client: AsyncClient, test_db: AsyncSession
+) -> None:
     """
     Test retrieving a non-existent item
     """
@@ -174,7 +176,7 @@ async def test_search_items(client: AsyncClient, test_db: AsyncSession) -> None:
     items = [
         Item(name="Special Widget", description="A unique item for search", is_active=True),
         Item(name="Regular Item", description="Contains special keyword", is_active=True),
-        Item(name="Another Item", description="Nothing special here", is_active=True),
+        Item(name="Another Item", description="Nothing relevant here", is_active=True),
     ]
     
     for item in items:
@@ -193,3 +195,13 @@ async def test_search_items(client: AsyncClient, test_db: AsyncSession) -> None:
     # Verify item names
     names = [item["name"] for item in data]
     assert "Special Widget" in names
+    assert "Regular Item" in names
+    assert "Another Item" not in names
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_whitespace_query(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/items/search/?q=%20%20")
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Search query must contain non-whitespace characters"

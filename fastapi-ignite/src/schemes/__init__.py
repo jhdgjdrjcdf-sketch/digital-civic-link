@@ -2,4 +2,4 @@
 Pydantic schemas initialization
 """
 
-from src.schemas.item import ItemBase, ItemCreate, ItemInDB, ItemResponse, ItemUpdate
+from src.schemes.items import ItemBase, ItemCreate, ItemInDB, ItemResponse, ItemUpdate

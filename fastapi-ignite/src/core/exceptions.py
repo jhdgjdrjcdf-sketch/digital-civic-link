@@ -1,6 +1,7 @@
 """
 Custom exceptions and exception handlers for the application
 """
+import logging
 from http import HTTPStatus
 from typing import Any, Dict, List, Optional, Union
 
@@ -10,6 +11,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
+
+
+logger = logging.getLogger(__name__)
 
 
 class ErrorResponse(BaseModel):
@@ -91,7 +95,10 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         content=ErrorResponse(
             status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             message="Validation error",
-            details=exc.errors(),
+            details=[
+                {"loc": error.get("loc"), "msg": error.get("msg"), "type": error.get("type")}
+                for error in exc.errors()
+            ],
         ).model_dump(),
     )
 
@@ -106,6 +113,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
             status_code=exc.status_code,
             message=str(exc.detail),
         ).model_dump(),
+        headers=exc.headers,
     )
 
 
@@ -113,12 +121,12 @@ async def sqlalchemy_error_handler(request: Request, exc: SQLAlchemyError) -> JS
     """
     Handler for SQLAlchemy errors
     """
+    logger.error("Database operation failed (%s)", type(exc).__name__)
     return JSONResponse(
         status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
         content=ErrorResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
             message="Database error",
-            details=str(exc),
         ).model_dump(),
     )
 
@@ -131,7 +139,7 @@ async def database_error_handler(request: Request, exc: DatabaseError) -> JSONRe
         status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
         content=ErrorResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            message=exc.message,
+            message="Database error",
         ).model_dump(),
     )
 
@@ -144,7 +152,7 @@ async def cache_error_handler(request: Request, exc: CacheError) -> JSONResponse
         status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
         content=ErrorResponse(
             status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            message=exc.message,
+            message="Cache error",
         ).model_dump(),
     )
 
@@ -192,7 +200,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     """
     Handler for all unhandled exceptions
     """
-    # Log the exception here before returning response
+    logger.error("Unhandled exception type: %s", type(exc).__name__)
     return JSONResponse(
         status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
         content=ErrorResponse(

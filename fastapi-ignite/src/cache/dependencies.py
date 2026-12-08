@@ -34,6 +34,6 @@ async def get_cache() -> AsyncGenerator[CacheBackend, None]:
     
     try:
         yield cache_backend
-    except Exception as e:
-        logger.error(f"Cache error: {str(e)}")
+    except Exception:
+        logger.error("Cache dependency failed")
         raise

@@ -3,63 +3,72 @@ Tests for background tasks
 """
 import pytest
 from unittest.mock import patch
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
-from src.tasks.jobs import process_item
+from src.tasks.jobs import (
+    data_processing_pipeline,
+    generate_report,
+    process_item,
+    send_notification_email,
+    send_welcome_email,
+)
+from src.core.config import settings
+from src.schedulers.jobs import daily_report, setup_jobs
 
 
 @patch("src.tasks.jobs.logger")
-def test_process_item(mock_logger):
-    """
-    Test the process_item background task
-    """
-    # Execute task function directly (not as a Dramatiq actor)
-    item_id = "test-item-123"
-    options = {"priority": "high"}
-    
-    result = process_item(item_id, options)
-    
-    # Verify result
-    assert result["item_id"] == item_id
-    assert result["processed"] == True
-    assert "timestamp" in result
-    assert result["options_used"] == options
-    
-    # Verify logging
-    mock_logger.info.assert_any_call(f"Processing item {item_id}")
-    mock_logger.info.assert_any_call(f"Finished processing item {item_id}")
+def test_process_item_fails_as_unimplemented(mock_logger):
+    with pytest.raises(NotImplementedError, match="not implemented"):
+        process_item("test-item-123", {"priority": "high"})
+
+    mock_logger.warning.assert_called_once()
 
 
-@patch("src.tasks.jobs.time.sleep")
-@patch("src.tasks.jobs.logger")
-def test_process_item_timing(mock_logger, mock_sleep):
-    """
-    Test that the process_item task uses sleep as expected
-    """
-    # Mock sleep to avoid waiting
-    mock_sleep.return_value = None
-    
-    # Execute task
-    process_item("test-id")
-    
-    # Verify sleep was called
-    mock_sleep.assert_called_once_with(2)
-
-
-@pytest.mark.parametrize("item_id,options", [
-    ("item-1", {"flag": True}),
-    ("item-2", None),
-    ("item-3", {"priority": "low", "retry": False}),
-])
+@pytest.mark.parametrize(
+    "item_id,options",
+    [
+        ("item-1", {"flag": True}),
+        ("item-2", None),
+        ("item-3", {"priority": "low", "retry": False}),
+    ],
+)
 def test_process_item_parameters(item_id, options):
-    """
-    Test process_item with different parameters
-    """
-    result = process_item(item_id, options)
-    
-    assert result["item_id"] == item_id
-    assert result["processed"] == True
-    
-    if options:
-        assert result["options_used"] == options
-    else:
-        assert "options_used" not in result
+    with pytest.raises(NotImplementedError):
+        process_item(item_id, options)
+
+
+@pytest.mark.parametrize(
+    "actor,args",
+    [
+        (generate_report, ("daily",)),
+        (send_welcome_email, ("private@example.test", "Test")),
+        (send_notification_email, ("private@example.test", "Subject", "Body")),
+        (data_processing_pipeline, ("test-id",)),
+    ],
+)
+def test_placeholder_actors_do_not_report_success(actor, args):
+    with pytest.raises(NotImplementedError, match="not implemented"):
+        actor(*args)
+
+
+def test_actor_registration_preserves_names():
+    assert process_item.actor_name == "process_item"
+    assert generate_report.actor_name == "generate_report"
+    assert send_welcome_email.actor_name == "send_welcome_email"
+    assert send_notification_email.actor_name == "send_notification_email"
+    assert data_processing_pipeline.actor_name == "data_processing_pipeline"
+
+
+def test_placeholder_scheduler_jobs_are_disabled_by_default(monkeypatch):
+    scheduler = AsyncIOScheduler()
+    monkeypatch.setattr(settings.scheduler, "placeholders_enabled", False)
+
+    setup_jobs(scheduler)
+
+    assert scheduler.get_jobs() == []
+
+
+@pytest.mark.asyncio
+async def test_invoked_scheduler_placeholder_fails_explicitly():
+    with pytest.raises(NotImplementedError, match="not implemented"):
+        await daily_report()

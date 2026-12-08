@@ -1,12 +1,13 @@
 """
 Tests for caching functionality
 """
+import uuid
+
 import pytest
-import redis.asyncio as redis
 from unittest import mock
 
-from src.cache.decorators import cached
-from src.cache.redis import init_redis_pool
+from src.cache.decorators import cached, invalidate_cache
+from src.db.models.items import Item
 
 
 @pytest.mark.asyncio
@@ -29,7 +30,7 @@ async def test_cached_decorator():
         return {"a": a, "b": b}
     
     # Call function first time (should miss cache)
-    result1 = await test_function(1, "test", redis=mock_redis)
+    result1 = await test_function(1, "test", cache=mock_redis)
     assert result1 == {"a": 1, "b": "test"}
     assert call_count == 1
     
@@ -46,7 +47,7 @@ async def test_cached_decorator():
     mock_redis.get.return_value = '{"a": 1, "b": "test"}'
     
     # Call function second time with same args (should hit cache)
-    result2 = await test_function(1, "test", redis=mock_redis)
+    result2 = await test_function(1, "test", cache=mock_redis)
     assert result2 == {"a": 1, "b": "test"}
     
     # Function should not have been called again
@@ -63,7 +64,7 @@ async def test_cached_decorator():
     
     # Call function with different args (should miss cache)
     mock_redis.get.return_value = None
-    result3 = await test_function(2, "test", redis=mock_redis)
+    result3 = await test_function(2, "test", cache=mock_redis)
     assert result3 == {"a": 2, "b": "test"}
     
     # Function should have been called again
@@ -100,7 +101,7 @@ async def test_cache_key_builder():
         return {"user_id": user_id, "action": action}
     
     # Call function
-    result = await test_function(user_id="123", action="test", redis=mock_redis)
+    result = await test_function(user_id="123", action="test", cache=mock_redis)
     assert result == {"user_id": "123", "action": "test"}
     assert call_count == 1
     
@@ -108,3 +109,79 @@ async def test_cache_key_builder():
     mock_redis.get.assert_called_once()
     args, kwargs = mock_redis.get.call_args
     assert args[0] == "custom:123:test"
+
+
+@pytest.mark.asyncio
+async def test_serialization_failure_does_not_repeat_function():
+    cache = mock.AsyncMock()
+    cache.get.return_value = None
+    calls = 0
+
+    class NotSerializable:
+        __slots__ = ()
+
+    @cached(ttl=60)
+    async def get_value():
+        nonlocal calls
+        calls += 1
+        return NotSerializable()
+
+    result = await get_value(cache=cache)
+
+    assert isinstance(result, NotSerializable)
+    assert calls == 1
+    cache.set.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sqlalchemy_model_is_serialized_for_cache():
+    cache = mock.AsyncMock()
+    cache.get.return_value = None
+
+    @cached(ttl=60)
+    async def get_item():
+        return Item(name="Cached item", description=None, is_active=True)
+
+    item = await get_item(cache=cache)
+
+    cache.set.assert_awaited_once()
+    serialized = cache.set.await_args.args[1]
+    assert '"name": "Cached item"' in serialized
+    assert '"is_active": true' in serialized
+    assert item.name == "Cached item"
+
+
+@pytest.mark.asyncio
+async def test_uuid_arguments_can_be_used_in_cache_keys():
+    cache = mock.AsyncMock()
+    cache.get.return_value = None
+    item_id = uuid.uuid4()
+
+    @cached(ttl=60)
+    async def get_item(item_id):
+        return {"id": str(item_id)}
+
+    assert await get_item(item_id, cache=cache) == {"id": str(item_id)}
+    cache.get.assert_awaited_once()
+    cache.set.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cache_invalidation_accepts_injected_backend():
+    cache = mock.AsyncMock()
+    cache.scan.return_value = ("0", ["item:one"])
+    cache.delete.return_value = 1
+    calls = 0
+
+    @invalidate_cache(key_pattern="item:*")
+    async def update_item():
+        nonlocal calls
+        calls += 1
+        return "updated"
+
+    result = await update_item(cache=cache)
+
+    assert result == "updated"
+    assert calls == 1
+    cache.scan.assert_awaited_once_with("0", "item:*", 100)
+    cache.delete.assert_awaited_once_with("item:one")

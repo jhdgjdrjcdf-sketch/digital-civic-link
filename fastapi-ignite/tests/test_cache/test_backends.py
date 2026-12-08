@@ -3,7 +3,13 @@ Tests for the cache backends
 """
 import pytest
 
-from src.cache.backends.base import CacheBackend
+from unittest import mock
+
+from src.cache.backends.base import (
+    CacheBackend,
+    scan_all_keys,
+    scan_cursor_is_complete,
+)
 from src.cache.backends.memory import MemoryBackend
 from src.cache.backends.file import FileBackend
 from src.cache.backends.redis import RedisBackend
@@ -87,19 +93,39 @@ class TestCacheBackends:
             await cache.flush()
         finally:
             await cache.close()
+
+    @pytest.mark.parametrize("cursor", ["0", b"0", 0, "", b""])
+    async def test_scan_cursor_termination_representations(self, cursor):
+        assert scan_cursor_is_complete(cursor)
+
+    async def test_scan_all_keys_handles_empty_cache(self):
+        cache = MemoryBackend()
+        await cache.init()
+        try:
+            assert await scan_all_keys(cache, "item:*", 10) == []
+        finally:
+            await cache.close()
             
+    @pytest.mark.asyncio
+    async def test_scan_all_keys_accepts_byte_cursors(self):
+        cache = mock.AsyncMock()
+        cache.scan.side_effect = [
+            (b"12", ["item:1"]),
+            (b"0", ["item:2"]),
+        ]
+
+        assert await scan_all_keys(cache, "item:*", 1) == ["item:1", "item:2"]
+        assert cache.scan.await_count == 2
+
     @pytest.mark.asyncio
     async def test_file_backend_basic_ops(self):
         """Test basic operations with file backend"""
         import tempfile
-        import os
-        from pathlib import Path
-        
         # Use a temporary directory for testing
         with tempfile.TemporaryDirectory() as temp_dir:
             # Override the cache path
             from src.core.config import settings
-            original_path = settings.CACHE_FILE_PATH
+            original_path = settings.cache.file_path
             settings.cache.file_path = temp_dir
             
             cache = FileBackend()
@@ -125,6 +151,14 @@ class TestCacheBackends:
                 # Confirm it's gone
                 value = await cache.get("test_key")
                 assert value is None
+
+                keys = ("a:b", "a_b", "a/b", "a:b/c")
+                for index, key in enumerate(keys):
+                    await cache.set(key, str(index))
+                assert len({cache._get_path_for_key(key) for key in keys}) == len(keys)
+                for index, key in enumerate(keys):
+                    assert await cache.get(key) == str(index)
+                assert set(await scan_all_keys(cache, "a*", 10)) == set(keys)
             finally:
                 await cache.close()
                 # Restore original path
