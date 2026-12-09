@@ -1,0 +1,942 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use uuid::Uuid;
+use waf_common::DefenseConfig;
+
+/// Host / site configuration
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Host {
+    pub id: Uuid,
+    pub code: String,
+    pub host: String,
+    pub port: i32,
+    pub ssl: bool,
+    pub guard_status: bool,
+    pub remote_host: String,
+    pub remote_port: i32,
+    pub remote_ip: Option<String>,
+    pub cert_file: Option<String>,
+    pub key_file: Option<String>,
+    pub remarks: Option<String>,
+    pub start_status: bool,
+    pub exclude_url_log: Option<String>,
+    pub is_enable_load_balance: bool,
+    pub load_balance_stage: i32,
+    pub defense_json: Option<serde_json::Value>,
+    pub log_only_mode: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// IP allowlist entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct AllowIp {
+    pub id: Uuid,
+    pub host_code: String,
+    pub ip_cidr: String,
+    pub remarks: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// IP blocklist entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct BlockIp {
+    pub id: Uuid,
+    pub host_code: String,
+    pub ip_cidr: String,
+    pub remarks: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// URL allowlist entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct AllowUrl {
+    pub id: Uuid,
+    pub host_code: String,
+    pub url_pattern: String,
+    pub match_type: String,
+    pub remarks: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// URL blocklist entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct BlockUrl {
+    pub id: Uuid,
+    pub host_code: String,
+    pub url_pattern: String,
+    pub match_type: String,
+    pub remarks: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Attack log entry (Phase 1 — IP / URL blacklist hits)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct AttackLog {
+    pub id: Uuid,
+    pub host_code: String,
+    pub host: String,
+    pub client_ip: String,
+    pub method: String,
+    pub path: String,
+    pub query: Option<String>,
+    pub rule_id: Option<String>,
+    pub rule_name: String,
+    pub action: String,
+    pub phase: String,
+    pub detail: Option<String>,
+    pub request_headers: Option<serde_json::Value>,
+    pub geo_info: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Security event entry (Phase 2 — attack detection)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct SecurityEvent {
+    pub id: Uuid,
+    pub host_code: String,
+    pub client_ip: String,
+    pub method: String,
+    pub path: String,
+    pub rule_id: Option<String>,
+    pub rule_name: String,
+    pub action: String,
+    pub detail: Option<String>,
+    pub geo_info: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// SSL Certificate entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Certificate {
+    pub id: Uuid,
+    pub host_code: String,
+    pub domain: String,
+    pub cert_pem: Option<String>,
+    pub key_pem: Option<String>,
+    pub chain_pem: Option<String>,
+    pub issuer: Option<String>,
+    pub subject: Option<String>,
+    pub not_before: Option<DateTime<Utc>>,
+    pub not_after: Option<DateTime<Utc>>,
+    pub auto_renew: bool,
+    pub acme_account: Option<serde_json::Value>,
+    pub status: String,
+    pub error_msg: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Custom WAF rule entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct CustomRule {
+    pub id: Uuid,
+    pub host_code: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub priority: i32,
+    pub enabled: bool,
+    pub condition_op: String,
+    pub conditions: serde_json::Value,
+    pub action: String,
+    pub action_status: i32,
+    pub action_msg: Option<String>,
+    pub script: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Sensitive pattern entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct SensitivePattern {
+    pub id: Uuid,
+    pub host_code: String,
+    pub pattern: String,
+    pub pattern_type: String,
+    pub check_request: bool,
+    pub check_response: bool,
+    pub action: String,
+    pub remarks: Option<String>,
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Operator-managed bot detection pattern (`bot_patterns`).
+///
+/// Additive to the catalogue compiled into `waf-engine`: a row here adds a
+/// User-Agent signature or whitelists one, it never removes a built-in.
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct BotPattern {
+    pub id: i32,
+    pub name: String,
+    pub pattern: String,
+    /// `ua` — the only surface the bot checker inspects. `ip` / `behavior` are
+    /// reserved by the 0007 schema and refused at the API boundary.
+    pub pattern_type: String,
+    /// `block` or `allow`.
+    pub action: String,
+    pub description: Option<String>,
+    pub enabled: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Create bot pattern request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateBotPattern {
+    pub name: String,
+    pub pattern: String,
+    pub pattern_type: Option<String>,
+    pub action: Option<String>,
+    pub description: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+/// Update bot pattern request. Every field is optional; omitted fields keep
+/// their stored value.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateBotPattern {
+    pub name: Option<String>,
+    pub pattern: Option<String>,
+    pub action: Option<String>,
+    pub description: Option<String>,
+    pub enabled: Option<bool>,
+}
+
+/// Operator override for one loaded OWASP CRS rule (`rule_overrides`).
+///
+/// Subtractive, unlike [`BotPattern`]: a row here cannot add a rule, only
+/// switch one of the compiled CRS rules off or downgrade it to record-only. The
+/// scope is the `hosts` row named by [`Self::host_id`], or every host when it is
+/// null.
+///
+/// [`Self::host_code`] is joined in rather than stored: the request path
+/// identifies a host by its code (`HostConfig::code`), the 0007 schema keys this
+/// table by the `hosts` UUID, and the engine needs the code. Doing the join here
+/// keeps that translation in one place.
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RuleOverride {
+    pub id: i32,
+    /// Engine rule id (`CRS-942100`) or the bare upstream number (`942100`).
+    pub rule_id: String,
+    /// `hosts.id`, or `None` for an override that applies to every host.
+    pub host_id: Option<Uuid>,
+    /// `hosts.code` for [`Self::host_id`]. Not a column — see the type docs.
+    pub host_code: Option<String>,
+    /// `Some(false)` switches the rule off. `None` inherits.
+    pub enabled: Option<bool>,
+    /// `log` (evaluate and record, contribute no score) or `block` (restore the
+    /// declared action). `None` inherits.
+    pub action_override: Option<String>,
+    /// Why the operator made this change. Free text, shown in the admin UI.
+    pub note: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Create/replace a rule override.
+///
+/// Upsert semantics on `(rule_id, host_id)`: an operator changing their mind
+/// about a rule is editing one decision, not accumulating rows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateRuleOverride {
+    pub rule_id: String,
+    /// `hosts.code` to scope this to, or `None` for every host.
+    pub host_code: Option<String>,
+    pub enabled: Option<bool>,
+    pub action_override: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Replace the decision an existing override carries.
+///
+/// A **replacement**, not a patch: an absent field is stored as null, because
+/// null is a meaningful value here (`enabled = null` means "inherit") and a
+/// COALESCE-style patch would make it unreachable. The scope (`rule_id`,
+/// `host_id`) is not editable — retargeting an override is deleting one and
+/// creating another.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateRuleOverride {
+    pub enabled: Option<bool>,
+    pub action_override: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Hotlink configuration entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct HotlinkConfig {
+    pub id: Uuid,
+    pub host_code: String,
+    pub enabled: bool,
+    pub allow_empty_referer: bool,
+    pub allowed_domains: serde_json::Value,
+    pub redirect_url: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Load balancer backend entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct LbBackend {
+    pub id: Uuid,
+    pub host_code: String,
+    pub backend_host: String,
+    pub backend_port: i32,
+    pub weight: i32,
+    pub enabled: bool,
+    pub health_check_url: Option<String>,
+    pub health_check_interval_secs: i32,
+    pub last_health_check: Option<DateTime<Utc>>,
+    pub is_healthy: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+// ─── Request / Input types ────────────────────────────────────────────────────
+
+/// Create host request
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateHost {
+    pub host: String,
+    pub port: i32,
+    pub ssl: bool,
+    pub guard_status: bool,
+    pub remote_host: String,
+    pub remote_port: i32,
+    pub remote_ip: Option<String>,
+    pub cert_file: Option<String>,
+    pub key_file: Option<String>,
+    pub remarks: Option<String>,
+    pub start_status: bool,
+    pub log_only_mode: bool,
+    /// Per-host Lane1 detector toggles (SQLi/XSS/RCE/traversal/...). `None`
+    /// stores SQL `NULL` → the runtime falls back to `DefenseConfig::default()`
+    /// (every detector on), preserving the historical default.
+    #[serde(default)]
+    pub defense_config: Option<DefenseConfig>,
+}
+
+/// Update host request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateHost {
+    pub host: Option<String>,
+    pub port: Option<i32>,
+    pub ssl: Option<bool>,
+    pub guard_status: Option<bool>,
+    pub remote_host: Option<String>,
+    pub remote_port: Option<i32>,
+    pub remote_ip: Option<String>,
+    pub cert_file: Option<String>,
+    pub key_file: Option<String>,
+    pub remarks: Option<String>,
+    pub start_status: Option<bool>,
+    pub log_only_mode: Option<bool>,
+    /// Per-host Lane1 detector toggles. `None` leaves the stored value
+    /// unchanged (COALESCE); `Some(cfg)` overwrites it.
+    #[serde(default)]
+    pub defense_config: Option<DefenseConfig>,
+}
+
+/// Create IP rule request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateIpRule {
+    pub host_code: String,
+    pub ip_cidr: String,
+    pub remarks: Option<String>,
+}
+
+/// Create URL rule request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateUrlRule {
+    pub host_code: String,
+    pub url_pattern: String,
+    pub match_type: String,
+    pub remarks: Option<String>,
+}
+
+/// Attack log query parameters
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AttackLogQuery {
+    pub host_code: Option<String>,
+    pub client_ip: Option<String>,
+    pub action: Option<String>,
+    pub country: Option<String>,
+    pub iso_code: Option<String>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+/// Create security event (used internally by the engine)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateSecurityEvent {
+    pub host_code: String,
+    pub client_ip: String,
+    pub method: String,
+    pub path: String,
+    pub rule_id: Option<String>,
+    pub rule_name: String,
+    pub action: String,
+    pub detail: Option<String>,
+    pub geo_info: Option<serde_json::Value>,
+}
+
+/// Lane 2 semantic content-security observation (plan v2.2 §13.1).
+///
+/// Stored in the dedicated `semantic_observations` table. `observations` is a
+/// de-identified, versioned JSONB signal array (never the raw payload). P1a
+/// ships the schema/model/repo foundation; the hot-path insert lands with the
+/// P1 detectors.
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct SemanticObservation {
+    pub id: Uuid,
+    pub host_code: String,
+    pub client_ip: String,
+    pub req_id: String,
+    pub scope: String,
+    pub request_score: i16,
+    pub recommendation: String,
+    pub degraded: bool,
+    pub exhausted: bool,
+    pub pipeline: String,
+    pub schema_version: i32,
+    pub observations: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Create-request for a [`SemanticObservation`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateSemanticObservation {
+    pub host_code: String,
+    pub client_ip: String,
+    pub req_id: String,
+    pub scope: String,
+    pub request_score: i16,
+    pub recommendation: String,
+    pub degraded: bool,
+    pub exhausted: bool,
+    pub pipeline: String,
+    pub schema_version: i32,
+    pub observations: serde_json::Value,
+}
+
+/// Query parameters for listing [`SemanticObservation`] rows.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SemanticObservationQuery {
+    pub host_code: Option<String>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+/// Rich, read-only filter for the P1a-2 semantic observation admin panel.
+///
+/// Every field is optional and predicates are AND-combined. `attack` and
+/// `rule_key` match a signal *inside* the JSONB `observations` array (via
+/// containment); the rest match row columns. This is a view-layer query only —
+/// it never mutates detection, scoring or the shadow posture.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SemanticObservationFilter {
+    pub host_code: Option<String>,
+    /// Attack family to match inside the signal array (e.g. `"sql_injection"`).
+    pub attack: Option<String>,
+    /// Structural rule key to match inside the signal array.
+    pub rule_key: Option<String>,
+    /// Minimum aggregate request score (0..=100).
+    pub min_score: Option<i16>,
+    /// Inclusive lower bound on `created_at`.
+    pub from: Option<DateTime<Utc>>,
+    /// Inclusive upper bound on `created_at`.
+    pub to: Option<DateTime<Utc>>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+/// A grouped `(label, count)` tally used by the observation panel's shadow
+/// distribution summaries (attack families / recommendations).
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct LabeledCount {
+    pub label: String,
+    pub count: i64,
+}
+
+/// Security event query parameters
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SecurityEventQuery {
+    pub host_code: Option<String>,
+    pub client_ip: Option<String>,
+    pub rule_name: Option<String>,
+    pub action: Option<String>,
+    pub country: Option<String>,
+    pub iso_code: Option<String>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+/// Create custom rule request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCustomRule {
+    pub host_code: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub priority: Option<i32>,
+    pub enabled: Option<bool>,
+    pub condition_op: Option<String>,
+    pub conditions: serde_json::Value,
+    pub action: Option<String>,
+    pub action_status: Option<i32>,
+    pub action_msg: Option<String>,
+    pub script: Option<String>,
+}
+
+/// Create sensitive pattern request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateSensitivePattern {
+    pub host_code: String,
+    pub pattern: String,
+    pub pattern_type: Option<String>,
+    pub check_request: Option<bool>,
+    pub check_response: Option<bool>,
+    pub action: Option<String>,
+    pub remarks: Option<String>,
+}
+
+/// Create/update hotlink config request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertHotlinkConfig {
+    pub host_code: String,
+    pub enabled: Option<bool>,
+    pub allow_empty_referer: Option<bool>,
+    pub allowed_domains: Option<Vec<String>>,
+    pub redirect_url: Option<String>,
+}
+
+/// Create LB backend request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateLbBackend {
+    pub host_code: String,
+    pub backend_host: String,
+    pub backend_port: i32,
+    pub weight: Option<i32>,
+    pub enabled: Option<bool>,
+    pub health_check_url: Option<String>,
+    pub health_check_interval_secs: Option<i32>,
+}
+
+/// Update certificate PEM data (issued by ACME or manual upload)
+#[derive(Debug, Clone)]
+pub struct UpdateCertificatePem<'a> {
+    pub id: Uuid,
+    pub cert_pem: &'a str,
+    pub key_pem: &'a str,
+    pub chain_pem: Option<&'a str>,
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
+    pub issuer: &'a str,
+    pub subject: &'a str,
+}
+
+/// Create certificate request (manual upload)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCertificate {
+    pub host_code: String,
+    pub domain: String,
+    pub cert_pem: Option<String>,
+    pub key_pem: Option<String>,
+    pub chain_pem: Option<String>,
+    pub auto_renew: Option<bool>,
+}
+
+// ─── Phase 4: Auth ────────────────────────────────────────────────────────────
+
+/// Admin user
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct AdminUser {
+    pub id: Uuid,
+    pub username: String,
+    pub email: Option<String>,
+    #[serde(skip_serializing)]
+    pub password_hash: String,
+    pub role: String,
+    pub is_active: bool,
+    #[serde(skip_serializing)]
+    pub totp_secret: Option<String>,
+    pub totp_enabled: bool,
+    /// Highest TOTP step number already consumed (replay protection).
+    #[serde(skip_serializing)]
+    pub totp_last_step: i64,
+    pub last_login: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Refresh token entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RefreshToken {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub token_hash: String,
+    pub expires_at: DateTime<Utc>,
+    pub revoked: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Create admin user request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateAdminUser {
+    pub username: String,
+    pub email: Option<String>,
+    pub password: String,
+    pub role: Option<String>,
+}
+
+// ─── Phase 4: Statistics ──────────────────────────────────────────────────────
+
+/// Aggregated request statistics row
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RequestStat {
+    pub id: Uuid,
+    pub host_code: String,
+    pub period_start: DateTime<Utc>,
+    pub period_type: String,
+    pub total_requests: i64,
+    pub blocked_requests: i64,
+    pub allowed_requests: i64,
+    pub stats_json: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Stats overview (aggregated from existing tables)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StatsOverview {
+    pub total_requests: i64,
+    pub total_blocked: i64,
+    pub total_allowed: i64,
+    pub hosts_count: i64,
+    pub top_ips: Vec<TopEntry>,
+    pub top_rules: Vec<TopEntry>,
+    pub top_countries: Vec<TopEntry>,
+    pub top_isps: Vec<TopEntry>,
+}
+
+/// `GeoIP` distribution statistics
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeoStats {
+    pub top_countries: Vec<TopEntry>,
+    pub top_cities: Vec<TopEntry>,
+    pub top_isps: Vec<TopEntry>,
+    pub country_distribution: Vec<GeoDistEntry>,
+}
+
+/// `GeoIP` country distribution entry (for map visualization)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeoDistEntry {
+    pub iso_code: String,
+    pub country: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TopEntry {
+    pub key: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimeSeriesPoint {
+    pub ts: DateTime<Utc>,
+    pub total: i64,
+    pub blocked: i64,
+}
+
+// ─── Phase 4: Notifications ───────────────────────────────────────────────────
+
+/// Notification configuration entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct NotificationConfig {
+    pub id: Uuid,
+    pub name: String,
+    pub host_code: Option<String>,
+    pub event_type: String,
+    pub channel_type: String,
+    /// Channel credentials and endpoint settings.
+    ///
+    /// Secret members (SMTP password, webhook secret/headers, Telegram bot
+    /// token) are stored encrypted at rest and must never reach an API client,
+    /// so this field is skipped during serialization. Handlers that need to
+    /// expose a channel build an explicit, redacted view instead.
+    #[serde(skip_serializing)]
+    pub config_json: serde_json::Value,
+    pub enabled: bool,
+    pub rate_limit_secs: i32,
+    pub last_triggered: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Notification log entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct NotificationLog {
+    pub id: Uuid,
+    pub config_id: Option<Uuid>,
+    pub event_type: String,
+    pub channel_type: String,
+    pub status: String,
+    pub message: Option<String>,
+    pub error_msg: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Create notification config request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateNotificationConfig {
+    pub name: String,
+    pub host_code: Option<String>,
+    pub event_type: String,
+    pub channel_type: String,
+    pub config_json: serde_json::Value,
+    pub enabled: Option<bool>,
+    pub rate_limit_secs: Option<i32>,
+}
+
+/// Update notification config request.
+///
+/// Every field is optional: omitted fields keep their stored value. The channel
+/// type is intentionally not updatable — switching channels would leave secrets
+/// encrypted for a schema that no longer applies; delete and recreate instead.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateNotificationConfig {
+    pub name: Option<String>,
+    pub host_code: Option<String>,
+    pub event_type: Option<String>,
+    /// Rejected when it disagrees with the stored channel type; accepted (and
+    /// ignored) when it matches, so clients can echo back a full object.
+    pub channel_type: Option<String>,
+    /// Partial channel config. Secret members left out or sent as an empty
+    /// string keep the value already stored.
+    pub config_json: Option<serde_json::Value>,
+    pub enabled: Option<bool>,
+    pub rate_limit_secs: Option<i32>,
+}
+
+// ─── Phase 5: WASM Plugins ────────────────────────────────────────────────────
+
+/// WASM plugin metadata (binary is stored separately)
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct WasmPluginRow {
+    pub id: Uuid,
+    pub name: String,
+    pub version: String,
+    pub description: Option<String>,
+    pub author: Option<String>,
+    pub wasm_binary: Vec<u8>,
+    pub enabled: bool,
+    pub config_json: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Create WASM plugin request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateWasmPlugin {
+    pub name: String,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    pub author: Option<String>,
+    pub wasm_binary: Vec<u8>,
+    pub enabled: Option<bool>,
+    pub config_json: Option<serde_json::Value>,
+}
+
+// ─── Phase 5: Tunnels ─────────────────────────────────────────────────────────
+
+/// Tunnel configuration row
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct TunnelRow {
+    pub id: Uuid,
+    pub name: String,
+    pub token_hash: String,
+    pub target_host: String,
+    pub target_port: i32,
+    pub enabled: bool,
+    pub status: String,
+    pub last_seen: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Create tunnel request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTunnel {
+    pub name: String,
+    /// Plain-text pre-shared key; will be hashed before storage
+    pub token: String,
+    pub target_host: String,
+    pub target_port: i32,
+    pub enabled: Option<bool>,
+}
+
+// ─── Phase 5: Audit Log ───────────────────────────────────────────────────────
+
+/// Admin audit log entry
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct AuditLogEntry {
+    pub id: i64,
+    pub admin_username: Option<String>,
+    pub action: String,
+    pub resource_type: Option<String>,
+    pub resource_id: Option<String>,
+    pub detail: Option<serde_json::Value>,
+    pub ip_addr: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Query parameters for audit log listing
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AuditLogQuery {
+    pub admin_username: Option<String>,
+    pub action: Option<String>,
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+// ─── Phase 6: CrowdSec ────────────────────────────────────────────────────────
+
+/// `CrowdSec` integration configuration stored in database
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct CrowdSecConfigRow {
+    pub id: i32,
+    pub host_id: Option<Uuid>,
+    pub enabled: bool,
+    pub mode: String,
+    pub lapi_url: Option<String>,
+    /// AES-256-GCM encrypted API key (base64 encoded)
+    pub api_key_encrypted: Option<String>,
+    pub appsec_endpoint: Option<String>,
+    /// AES-256-GCM encrypted `AppSec` API key (base64 encoded)
+    pub appsec_key_encrypted: Option<String>,
+    pub update_frequency_secs: i32,
+    pub fallback_action: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Upsert `CrowdSec` config request
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpsertCrowdSecConfig {
+    pub host_id: Option<Uuid>,
+    pub enabled: bool,
+    pub mode: String,
+    pub lapi_url: Option<String>,
+    /// Plaintext API key (will be encrypted before storage)
+    pub api_key: Option<String>,
+    pub appsec_endpoint: Option<String>,
+    /// Plaintext `AppSec` API key (will be encrypted before storage)
+    pub appsec_key: Option<String>,
+    pub update_frequency_secs: Option<i32>,
+    pub fallback_action: Option<String>,
+}
+
+/// A persisted `CrowdSec` event / detection log
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct CrowdSecEventRow {
+    pub id: i64,
+    pub host_id: Option<Uuid>,
+    pub client_ip: Option<String>,
+    pub decision_type: Option<String>,
+    pub scenario: Option<String>,
+    pub action_taken: Option<String>,
+    pub request_path: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Insert a new `CrowdSec` event
+#[derive(Debug, Clone)]
+pub struct CreateCrowdSecEvent {
+    pub host_id: Option<Uuid>,
+    pub client_ip: String,
+    pub decision_type: String,
+    pub scenario: String,
+    pub action_taken: String,
+    pub request_path: Option<String>,
+}
+
+/// Query params for listing `CrowdSec` events
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CrowdSecEventQuery {
+    pub page: Option<i64>,
+    pub page_size: Option<i64>,
+}
+
+/// One row of `crowdsec_decisions` — the durable mirror of the in-memory
+/// `CrowdSec` decision cache.
+///
+/// The table is a *cache of active decisions* (its own schema comment), not an
+/// audit trail: `crowdsec_events` is the append-only history. Its purpose is to
+/// let a restarting process repopulate the bouncer cache from local storage
+/// before the first LAPI pull completes, so a LAPI that is unreachable at boot
+/// no longer means "every previously banned IP is allowed through".
+///
+/// `expires_at` is the decision's own expiry (start + duration), not a cache
+/// TTL: a row is worthless once `CrowdSec` itself stops enforcing the decision,
+/// which is also why the retention pruner keys on this column.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct CrowdSecDecisionRow {
+    /// Upstream LAPI decision id. Primary key: it is the identity upstream
+    /// assigns, so an id reused after a LAPI database reset correctly
+    /// *replaces* the stale row instead of coexisting with it.
+    pub id: i64,
+    /// Origin: "crowdsec", "cscli", "CAPI", …
+    pub origin: String,
+    /// Scope: "Ip", "Range", "Country", "AS", …
+    pub scope: String,
+    /// The banned value: IP address, CIDR, country code, AS number, …
+    pub value: String,
+    /// Decision type: "ban", "captcha", "throttle", …
+    #[sqlx(rename = "type")]
+    pub type_: String,
+    /// Scenario that produced the decision.
+    pub scenario: String,
+    /// The decision's duration in seconds, as parsed from LAPI's duration
+    /// string. `None` when the string was absent or unparseable.
+    pub duration_secs: Option<i64>,
+    /// Absolute expiry of the decision itself.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Column widths declared by migration `0006_crowdsec.sql`. A value longer than
+/// its column makes Postgres reject the whole batch, so the writer filters
+/// oversized rows out (and counts them) rather than letting one malformed
+/// upstream decision drop every decision in the same statement.
+impl CrowdSecDecisionRow {
+    /// `origin VARCHAR(50)`
+    pub const MAX_ORIGIN_LEN: usize = 50;
+    /// `scope VARCHAR(50)`
+    pub const MAX_SCOPE_LEN: usize = 50;
+    /// `value VARCHAR(500)`
+    pub const MAX_VALUE_LEN: usize = 500;
+    /// `type VARCHAR(50)`
+    pub const MAX_TYPE_LEN: usize = 50;
+    /// `scenario VARCHAR(255)`
+    pub const MAX_SCENARIO_LEN: usize = 255;
+
+    /// Whether every text field fits its declared column width.
+    ///
+    /// Counted in characters, not bytes: Postgres `VARCHAR(n)` bounds
+    /// characters, so a byte-length check would reject valid multi-byte values.
+    #[must_use]
+    pub fn fits_schema(&self) -> bool {
+        self.origin.chars().count() <= Self::MAX_ORIGIN_LEN
+            && self.scope.chars().count() <= Self::MAX_SCOPE_LEN
+            && self.value.chars().count() <= Self::MAX_VALUE_LEN
+            && self.type_.chars().count() <= Self::MAX_TYPE_LEN
+            && self.scenario.chars().count() <= Self::MAX_SCENARIO_LEN
+    }
+}

@@ -1,0 +1,75 @@
+[package]
+name = "waf-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+waf-common = { path = "../waf-common" }
+waf-storage = { path = "../waf-storage" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+bytes = { workspace = true }
+dashmap = { workspace = true }
+regex = { workspace = true }
+ipnet = { workspace = true }
+async-trait = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+rhai = { workspace = true }
+aho-corasick = { workspace = true }
+serde_yaml = { workspace = true }
+wasmtime = { workspace = true }
+reqwest = { workspace = true }
+notify = { workspace = true }
+ip2region = { git = "https://github.com/lionsoul2014/ip2region.git", rev = "c1a1fc7d5941760db3f8431dc05c48cf7f0e30a1" }
+arc-swap = "1"
+parking_lot = { workspace = true }
+libinjectionrs = "0.1"
+ed25519-dalek = { workspace = true }
+zstd = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+# AST SQLi detector (Lane 2, P2). `default-features = false` drops the
+# `recursive-protection` feature and its `psm` dependency (C build + unsafe),
+# keeping the supply chain zero-C/zero-unsafe; stack safety is enforced by our own
+# explicit pre-parse nesting-depth guard (see `detectors::AstSqlDetector`).
+sqlparser = { version = "0.62", default-features = false }
+# XSS DOM semantic detector (Lane 2, P-XSS-1). Servo html5ever core via scraper's
+# fragment parser + ego-tree walk. No C toolchain; our code is zero-unsafe.
+scraper = { workspace = true }
+brush-parser = "0.4.0"
+# Lane B structured-body field extraction (Lane 2 preprocess). quick-xml pinned
+# >= 0.41 (RUSTSEC-2026-0194/0195 DoS fixes); all forbid unsafe in their own code.
+# Depth-bounded parse + iterative depth-capped walk keep them stack-safe (Lane A
+# P0 precedent).
+quick-xml = { workspace = true }
+async-graphql-parser = { workspace = true }
+async-graphql-value = { workspace = true }
+multer = { workspace = true }
+pollster = { workspace = true }
+# One-shot in-memory Stream for `multer` (multipart body already buffered in
+# `body_preview`); the future handed to `pollster::block_on` is pure-memory ready
+# and never awaits real I/O, so it cannot park a tokio worker.
+futures-util = { workspace = true }
+
+[dev-dependencies]
+# Test-only: the never-connecting `Database` used by the engine smoke tests.
+waf-storage = { path = "../waf-storage", features = ["test-support"] }
+rand = { workspace = true }
+# Test-only: install the process-level rustls `ring` CryptoProvider before the
+# reqwest-backed AppSec / community paths build a client (production does this in
+# `prx-waf` main.rs; reqwest is built with `rustls-no-provider`).
+rustls = { workspace = true }
+# Test-only: the RUSTSEC-2026-0650 regression tests only reach the vulnerable path
+# when `RawValue` support is compiled in. sqlx and axum switch it on for the
+# binary; asking for it here keeps the tests from passing vacuously if that
+# edge ever disappears.
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[lints]
+workspace = true
