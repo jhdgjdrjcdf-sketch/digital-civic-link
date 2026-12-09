@@ -1,0 +1,337 @@
+//! Immutable runtime content-security config, compiled at engine startup.
+//!
+//! Compiled from the serializable
+//! [`waf_common::content_security_config::ContentSecurityConfig`] (plan v2.2
+//! §6.5). This is where detector-id strings are resolved to
+//! [`super::types::DetectorId`] — `waf-common` deliberately never depends on the
+//! engine's `DetectorId`.
+
+use std::collections::HashMap;
+
+use waf_common::content_security_config::ContentSecurityConfig;
+
+use crate::checks::Lane1BodyBudget;
+
+use super::budget::Budget;
+use super::canary::BreakerConfig;
+use super::detectors::RuleToggles;
+use super::scoring::RuntimeScoringConfig;
+use super::types::AttackKind;
+
+/// Runtime enforcement mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnforcementMode {
+    /// Semantic lane produces no action at all.
+    Off,
+    /// Shadow mode — at most a `LogOnly` security event (the safe default).
+    LogOnly,
+    /// May block, subject to canary + breaker + host `log_only_mode`.
+    Enforce,
+}
+
+/// Parse a serialized enforcement-mode string into [`EnforcementMode`]. Shared by
+/// the global mode and the E0 per-family overrides so both accept exactly the
+/// same vocabulary. Assumes [`ContentSecurityConfig::validate`] already ran, but
+/// re-checks defensively (a programmatic config may bypass `load_config`).
+fn parse_enforcement_mode(s: &str) -> Result<EnforcementMode, String> {
+    match s {
+        "off" => Ok(EnforcementMode::Off),
+        "log_only" => Ok(EnforcementMode::LogOnly),
+        "enforce" => Ok(EnforcementMode::Enforce),
+        other => Err(format!("unknown enforcement_mode '{other}'")),
+    }
+}
+
+/// SQL dialect assumption. P1 is global `Generic` only (plan §14.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dialect {
+    Generic,
+}
+
+/// Compiled, immutable Lane 2 configuration held by the subsystem.
+#[derive(Debug, Clone)]
+pub struct RuntimeContentSecurityConfig {
+    pub enabled: bool,
+    pub enforcement_mode: EnforcementMode,
+    /// Per-family enforcement-mode overrides (E0). A family present here uses its
+    /// mode instead of [`Self::enforcement_mode`]; absent families inherit the
+    /// global mode. Empty by default → identical to the pure-global posture.
+    pub enforcement_overrides: HashMap<AttackKind, EnforcementMode>,
+    pub dialect: Dialect,
+    pub hpp_enabled: bool,
+    pub rollout_bps: u32,
+    pub rollout_salt: String,
+    pub budget: Budget,
+    /// Lane 1's request-body admission cap. Compiled from
+    /// `[content_security.lane1]`; [`Lane1BodyBudget::DEFAULT`] (64 KiB) when the
+    /// config does not mention it, because an unbounded Lane 1 is a `DoS` surface
+    /// rather than a neutral starting point.
+    ///
+    /// It lives on this struct because [`super::ContentSecuritySubsystem`] owns
+    /// *both* lanes — it is the one place that constructs the four frozen Lane 1
+    /// detectors — so this is the config that already reaches them.
+    pub lane1_body_budget: Lane1BodyBudget,
+    pub breaker: BreakerConfig,
+    pub scoring: RuntimeScoringConfig,
+    /// Per-rule amendment to the detectors' compiled-in `default_on` states,
+    /// resolved from `rules_enabled` / `rules_disabled`. Empty by default, in
+    /// which case every detector compiles exactly the rule set it always did.
+    pub rule_toggles: RuleToggles,
+}
+
+impl Default for RuntimeContentSecurityConfig {
+    /// The zero-config default: the entire Lane 2 lane is off, shadow mode,
+    /// global generic dialect, HPP off, no rollout, empty scoring — and the
+    /// Lane 1 body budget at its 64 KiB default, which is a Lane 1 property and
+    /// therefore applies even with Lane 2 off.
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            enforcement_mode: EnforcementMode::LogOnly,
+            enforcement_overrides: HashMap::new(),
+            dialect: Dialect::Generic,
+            hpp_enabled: false,
+            rollout_bps: 0,
+            rollout_salt: String::new(),
+            budget: Budget::default(),
+            lane1_body_budget: Lane1BodyBudget::DEFAULT,
+            breaker: BreakerConfig::default(),
+            scoring: RuntimeScoringConfig::default(),
+            rule_toggles: RuleToggles::default(),
+        }
+    }
+}
+
+impl RuntimeContentSecurityConfig {
+    /// Compile the serializable config into the immutable runtime form.
+    ///
+    /// Re-runs [`ContentSecurityConfig::validate`] defensively (so a config
+    /// constructed programmatically, bypassing `load_config`, is still checked),
+    /// then resolves enforcement mode, dialect and the detector-id strings.
+    pub fn compile(cfg: &ContentSecurityConfig) -> Result<Self, String> {
+        cfg.validate()?;
+
+        let enforcement_mode = parse_enforcement_mode(&cfg.enforcement_mode)?;
+
+        // Resolve the per-family overrides (E0): family-key string → AttackKind,
+        // mode string → EnforcementMode. Rejects an unknown family the same way
+        // the scoring compile rejects an unknown `[attacks]` family.
+        let mut enforcement_overrides = HashMap::new();
+        for (family_key, mode) in &cfg.enforcement_overrides {
+            let Some(attack) = AttackKind::from_config_key(family_key) else {
+                return Err(format!(
+                    "enforcement_overrides references unknown attack family '{family_key}'"
+                ));
+            };
+            enforcement_overrides.insert(attack, parse_enforcement_mode(mode)?);
+        }
+
+        let dialect = match cfg.dialect.as_str() {
+            "generic" => Dialect::Generic,
+            other => return Err(format!("unknown dialect '{other}'")),
+        };
+
+        Ok(Self {
+            enabled: cfg.enabled,
+            enforcement_mode,
+            enforcement_overrides,
+            dialect,
+            hpp_enabled: cfg.hpp,
+            rollout_bps: cfg.rollout_bps,
+            rollout_salt: cfg.rollout_salt.clone(),
+            budget: Budget::from_config(&cfg.budget),
+            lane1_body_budget: Lane1BodyBudget::from_bytes(cfg.lane1.max_body_bytes),
+            breaker: BreakerConfig::from_config(&cfg.breaker),
+            scoring: RuntimeScoringConfig::compile(cfg)?,
+            // Resolved here, against the engine's rule inventory, for the same
+            // reason the detector ids are: `waf-common` must not learn what rules
+            // exist. An unknown key returns `Err` and the caller (`main.rs`)
+            // turns that into a refused startup.
+            rule_toggles: RuleToggles::resolve(&cfg.rules_enabled, &cfg.rules_disabled)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use waf_common::content_security_config::SemanticAttackConfig;
+
+    use super::*;
+
+    #[test]
+    fn default_config_is_off() {
+        let rt = RuntimeContentSecurityConfig::default();
+        assert!(!rt.enabled);
+        assert_eq!(rt.enforcement_mode, EnforcementMode::LogOnly);
+        assert_eq!(rt.dialect, Dialect::Generic);
+    }
+
+    #[test]
+    fn compile_resolves_detector_ids() {
+        let mut weights = BTreeMap::new();
+        weights.insert("struct_rule".to_string(), 0.5);
+        weights.insert("ast".to_string(), 0.5);
+        let mut attacks = BTreeMap::new();
+        attacks.insert(
+            "sql_injection".to_string(),
+            SemanticAttackConfig {
+                enabled: true,
+                weights,
+                log_threshold: 40,
+                block_threshold: 80,
+                hard_veto_allowlist: Vec::new(),
+            },
+        );
+        let cfg = ContentSecurityConfig {
+            enabled: true,
+            attacks,
+            ..ContentSecurityConfig::default()
+        };
+        let rt = RuntimeContentSecurityConfig::compile(&cfg).expect("valid config compiles");
+        assert!(rt.enabled);
+        assert_eq!(rt.scoring.attacks.len(), 1);
+    }
+
+    #[test]
+    fn shipped_default_toml_compiles_all_families() {
+        use super::super::types::AttackKind;
+
+        // Regression: the shipped `configs/default.toml` must load, validate and
+        // compile through the runtime — proving every family's detector-id
+        // (`struct_rule` / `rce` / `traversal`) resolves and the weight sums are
+        // accepted. Guards against config drift breaking startup.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../configs/default.toml");
+        let app = waf_common::config::load_config(path).expect("shipped default.toml must load + validate");
+        let rt = RuntimeContentSecurityConfig::compile(&app.content_security)
+            .expect("shipped default.toml content_security must compile");
+        assert!(rt.enabled, "shipped lane is enabled (shadow)");
+        assert_eq!(
+            rt.enforcement_mode,
+            EnforcementMode::LogOnly,
+            "shipped posture is log_only"
+        );
+        // All ten families present and enabled (SQLi/RCE/Traversal + P-XSS-1 Xss
+        // + T2-A Xxe + T2-B NoSqlInjection + T2-C Ssti + T2-D LdapInjection + T2-E
+        // XpathInjection + T2-F Deserialization).
+        for fam in [
+            AttackKind::SqlInjection,
+            AttackKind::Rce,
+            AttackKind::Traversal,
+            AttackKind::Xss,
+            AttackKind::Xxe,
+            AttackKind::NoSqlInjection,
+            AttackKind::Ssti,
+            AttackKind::LdapInjection,
+            AttackKind::XpathInjection,
+            AttackKind::Deserialization,
+        ] {
+            let ac = rt.scoring.attacks.get(&fam).expect("family present");
+            assert!(ac.enabled, "{fam:?} enabled");
+            assert!(
+                ac.hard_veto_allowlist.is_empty(),
+                "{fam:?} hard-veto allowlist must be empty pre-holdout"
+            );
+        }
+    }
+
+    #[test]
+    fn compile_resolves_rule_toggles() {
+        let cfg = ContentSecurityConfig {
+            rules_enabled: vec!["nosql.comparison_operator".to_string()],
+            rules_disabled: vec!["sql.union_select".to_string()],
+            ..ContentSecurityConfig::default()
+        };
+        let rt = RuntimeContentSecurityConfig::compile(&cfg).expect("known keys compile");
+        assert_eq!(rt.rule_toggles.forced_on(), vec!["nosql.comparison_operator"]);
+        assert_eq!(rt.rule_toggles.forced_off(), vec!["sql.union_select"]);
+    }
+
+    #[test]
+    fn compile_refuses_an_unknown_rule_key() {
+        // The whole point of resolving here rather than warning at first use:
+        // startup stops, so a typo cannot masquerade as a rule that does nothing.
+        let cfg = ContentSecurityConfig {
+            rules_enabled: vec!["nosql.comparison_operatr".to_string()],
+            ..ContentSecurityConfig::default()
+        };
+        let err = RuntimeContentSecurityConfig::compile(&cfg).expect_err("must not compile");
+        assert!(err.contains("nosql.comparison_operatr"), "{err}");
+    }
+
+    #[test]
+    fn shipped_default_toml_amends_no_rule() {
+        // The shipped config documents the switches with two empty lists. If it
+        // ever ships a non-empty one, every recorded detection baseline in the
+        // repository is measuring a different rule set than it claims to.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../configs/default.toml");
+        let app = waf_common::config::load_config(path).expect("shipped default.toml must load + validate");
+        assert_eq!(app.content_security.rules_enabled, [] as [String; 0]);
+        assert_eq!(app.content_security.rules_disabled, [] as [String; 0]);
+        let rt = RuntimeContentSecurityConfig::compile(&app.content_security).expect("compiles");
+        assert!(rt.rule_toggles.is_empty());
+    }
+
+    #[test]
+    fn compile_resolves_enforcement_overrides() {
+        use super::super::types::AttackKind;
+
+        let mut weights = BTreeMap::new();
+        weights.insert("struct_rule".to_string(), 1.0);
+        let mut attacks = BTreeMap::new();
+        attacks.insert(
+            "sql_injection".to_string(),
+            SemanticAttackConfig {
+                enabled: true,
+                weights,
+                log_threshold: 40,
+                block_threshold: 80,
+                hard_veto_allowlist: Vec::new(),
+            },
+        );
+        let mut overrides = BTreeMap::new();
+        overrides.insert("sql_injection".to_string(), "enforce".to_string());
+        let cfg = ContentSecurityConfig {
+            enabled: true,
+            // Global stays log_only; only SQLi is overridden to enforce.
+            attacks,
+            enforcement_overrides: overrides,
+            ..ContentSecurityConfig::default()
+        };
+        let rt = RuntimeContentSecurityConfig::compile(&cfg).expect("valid override compiles");
+        assert_eq!(rt.enforcement_mode, EnforcementMode::LogOnly, "global stays shadow");
+        assert_eq!(
+            rt.enforcement_overrides.get(&AttackKind::SqlInjection).copied(),
+            Some(EnforcementMode::Enforce),
+            "the SQLi family override resolves to enforce"
+        );
+        assert!(
+            !rt.enforcement_overrides.contains_key(&AttackKind::Rce),
+            "an un-overridden family inherits the global mode (absent from the map)"
+        );
+    }
+
+    #[test]
+    fn compile_rejects_unknown_detector() {
+        let mut weights = BTreeMap::new();
+        weights.insert("nonexistent".to_string(), 1.0);
+        let mut attacks = BTreeMap::new();
+        attacks.insert(
+            "sql_injection".to_string(),
+            SemanticAttackConfig {
+                enabled: true,
+                weights,
+                log_threshold: 40,
+                block_threshold: 80,
+                hard_veto_allowlist: Vec::new(),
+            },
+        );
+        let cfg = ContentSecurityConfig {
+            enabled: true,
+            attacks,
+            ..ContentSecurityConfig::default()
+        };
+        assert!(RuntimeContentSecurityConfig::compile(&cfg).is_err());
+    }
+}

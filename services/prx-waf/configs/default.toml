@@ -1,0 +1,1328 @@
+# Binding a listener to the IPv6 wildcard "[::]" also serves IPv4 on most
+# kernels (net.ipv6.bindv6only=0), and those IPv4 clients arrive as IPv4-mapped
+# addresses, ::ffff:a.b.c.d. prx-waf normalizes them back to plain IPv4 before
+# any IP decision (blocklists, threat feeds, CrowdSec, admin_ip_allowlist,
+# trusted_proxies, GeoIP), so write every IP/CIDR rule in plain IPv4 form.
+# Rules written as "::ffff:x.x.x.x" match nothing and are named in a startup
+# WARN. Genuine IPv6 clients are matched as IPv6 and are unaffected.
+[proxy]
+listen_addr = "0.0.0.0:80"
+
+# ── TLS termination ───────────────────────────────────────────────────────────
+# Where HTTPS is terminated. Set to "" to run no TLS listener at all.
+#
+# Binding it needs a certificate, and a fresh install has none, so this address
+# is bound only once one can be resolved. Two sources, in this order:
+#
+#   1. tls_cert_pem + tls_key_pem below, if both are set;
+#   2. otherwise the newest usable row in the `certificates` table — which is
+#      where ACME issues, and where a management-API upload lands.
+#
+# When neither yields a certificate the port is NOT bound and startup says why
+# at WARN. HTTPS clients get connection refused; the plaintext listener above is
+# unaffected. Every launch logs one line about this port whichever way it goes.
+#
+# ONE CERTIFICATE, NO SNI. This listener gives an endpoint a single certificate
+# and does not choose one per client hostname (Pingora 0.9 has a resolver hook
+# for that; prx-waf does not wire it), so whatever is resolved here is
+# presented to every connection on this port.
+# Hosts it does not cover fail with a certificate-name mismatch in the client.
+# Cover several names with one SAN or wildcard certificate, pin a specific one
+# with tls_cert_pem below, or terminate their TLS elsewhere. When the store
+# holds more than one active certificate, startup names the ones not served.
+#
+# RENEWAL NEEDS A RESTART. The certificate is read once, while the listener is
+# built. ACME renewal updates the database and cannot reach a running listener.
+# `prx-waf run --upgrade` picks up the new one without dropping connections.
+#
+# HTTP/2 AND HTTP/1.1, IN THAT ORDER. ALPN offers `h2` first, so a client that
+# speaks both negotiates HTTP/2 and one that speaks only HTTP/1.1 is still
+# served. Both versions run the same routing, the same detectors and the same
+# body inspection; there is no detection-policy knob because there is no
+# difference in policy between them (HTTP/2's own frame-layer DoS limits live in
+# [proxy.http2] further down). An h2 request addresses its site with
+# `:authority`, and one that
+# also carries a `Host` naming a different site is refused with 400 rather than
+# routed under one name and served under the other.
+listen_addr_tls = "0.0.0.0:443"
+
+# Serve a certificate from files instead of from the database. Both or neither;
+# setting one alone is a startup error rather than a silent fallback.
+#
+# This is how to pin one host when several are provisioned, how to run HTTPS
+# with no ACME at all, and how to make this listener and the HTTP/3 one agree —
+# [http3] cert_pem / key_pem below are always file paths and never read the
+# database, so leaving these unset while HTTP/3 is on means the two protocols
+# can present different certificates. Startup warns when that is the case.
+#
+# Nothing here is renewed for you: whatever writes these files owns keeping them
+# current, and a change takes effect on restart.
+# tls_cert_pem = "/etc/prx-waf/tls/cert.pem"
+# tls_key_pem  = "/etc/prx-waf/tls/key.pem"
+
+# ── Stopping, and replacing a running process ─────────────────────────────────
+# How long this process keeps serving requests it has already accepted after it
+# is told to stop — by SIGTERM, or by handing its listening sockets to a
+# replacement started with `prx-waf run --upgrade`.
+#
+# It is a FIXED WAIT, NOT A DRAIN DETECTOR. The whole period is slept whether or
+# not anything is still in flight, and then the runtimes get five more seconds
+# before they are cut. So this is the cost of every stop, not a worst case: 30
+# means `systemctl stop` takes 35 seconds on an idle box, and an in-place
+# upgrade holds two processes, two database pools and no management API for that
+# long. Pingora's own default here is 300 seconds, which is what prx-waf used
+# to inherit.
+#
+# Size it above the longest request this proxy should be allowed to finish and
+# below your supervisor's kill timeout (systemd TimeoutStopSec, Kubernetes
+# terminationGracePeriodSeconds) — past that the supervisor SIGKILLs the
+# process and severs exactly the connections this wait exists to protect.
+# WebSocket and SSE connections are not "requests that finish": they are cut at
+# the end of the drain whatever it is set to. 0 skips the wait entirely.
+#
+# PRXWAF_DRAIN_TIMEOUT_SECS overrides it. See docs/graceful-upgrade.md.
+drain_timeout_secs = 30
+
+# ── Zero-downtime upgrade handover socket ─────────────────────────────────────
+# Where the two processes of an in-place upgrade meet. Left unset (the shipped
+# default) the path is DERIVED from the effective uid — /run/prx-waf/upgrade.sock
+# for root, /tmp/prx-waf-<uid>/upgrade.sock otherwise — so both halves agree on
+# it with nothing configured, and it is announced at startup.
+#
+# Whatever it points at, the PARENT DIRECTORY is the security boundary: Pingora
+# chmods the socket itself to 0666, and whoever can create a socket at this path
+# while an upgrade is in flight receives the listening file descriptors of the
+# port this WAF fronts. prx-waf creates the directory 0700 and refuses one that
+# is a symlink, is owned by another user, or grants anything to group or other —
+# which is why Pingora's shipped /tmp/pingora_upgrade.sock is not used.
+#
+# Set this only to move the socket somewhere a supervisor manages, and set it
+# identically in the config both processes read.
+#
+# upgrade_sock = "/run/prx-waf/upgrade.sock"
+
+# ── HTTP/2 frame-layer limits (TLS listener, ALPN h2) ─────────────────────────
+# These bound the HTTP/2 denial-of-service surface — Rapid Reset
+# (CVE-2023-44487), the CONTINUATION flood (CVE-2024-27316), and control-frame
+# floods. They are h2-crate ceilings, enforced inside the connection accept loop
+# before a request reaches any detector, NOT a detection-policy knob (h2 and
+# HTTP/1.1 still run the identical policy). The defaults below are exactly what
+# the listener ran with before this section existed, so leaving it out changes
+# nothing; the reason to set it is to TIGHTEN a ceiling. Every value is
+# validated at startup and a wedging value (0 streams, 0 resets, a header
+# ceiling under 1 KiB) is a hard error. See docs/http2-attack-surface.md for the
+# measured behaviour behind each one.
+#
+# [proxy.http2]
+# The most request streams one connection may keep open at once
+# (SETTINGS_MAX_CONCURRENT_STREAMS). Lower to cap per-connection fan-out.
+# max_concurrent_streams = 100
+# The decoded header-list byte ceiling (SETTINGS_MAX_HEADER_LIST_SIZE), enforced
+# by h2 DURING accumulation, so it also bounds a CONTINUATION flood.
+# max_header_list_size_bytes = 65536
+# How many streams a client may reset before this server has accepted them
+# before the whole connection is failed with GOAWAY(ENHANCE_YOUR_CALM). This is
+# the Rapid-Reset ceiling; a handful covers the polite cancellations real
+# clients send, and lowering it kills a reset flood sooner.
+# max_pending_accept_reset_streams = 20
+
+# ── Worker threads — the size of the proxy data plane ─────────────────────────
+# How many threads accept, inspect and relay requests. This is the one knob that
+# decides whether the WAF can use the machine it is on.
+#
+#   unset (shipped)  follow the CPUs this process may run on
+#   0                the same thing, said explicitly
+#   N > 0            exactly N threads, whatever the machine has
+#
+# "The CPUs this process may run on" is std::thread::available_parallelism, and
+# that is deliberately NOT the host's core count: on Linux it honours the cgroup
+# CPU quota and the process's CPU affinity mask. IN A CONTAINER YOU GET THE
+# QUOTA — a `cpus: 2` limit on a 64-core host resolves to 2, and under
+# `taskset -c 0-3` it resolves to 4. That is the number that can actually do
+# work, so it is the right one to size against, but it will not match `nproc`
+# run on the host and it is not a bug when it does not. The effective count and
+# where it came from are logged at startup.
+#
+# Set a fixed N when the box runs other work you do not want the data plane
+# competing with, or when you are pinning cores deliberately. Setting N = 1 on a
+# multi-core host caps throughput at one core and is warned about at startup.
+# If the CPU count cannot be detected at all, the proxy falls back to a single
+# thread — the behaviour every release before this key had — and says so.
+#
+# PRXWAF_WORKER_THREADS overrides this, for when one image serves several
+# deployments with different CPU budgets.
+#
+# worker_threads = 4
+
+# ── Upstream timeouts — ALL OFF BY DEFAULT (0 = no timeout) ───────────────────
+# Pingora arms no upstream timer on its own: HttpPeer::new() leaves every stage
+# of PeerOptions at None (pingora-core-0.9.0/src/upstreams/peer.rs:574-581) and
+# None means wait forever. So an upstream that accepts a connection and then
+# goes silent holds a worker thread until the client gives up — and there are
+# only `worker_threads` of those, so enough such connections stall the data
+# plane whatever its size. That is the exposure these keys close.
+#
+# Leaving them at 0 keeps exactly the behaviour every previous release had —
+# nothing is written to the peer at all, one boolean test per request. Setting
+# any of them is a genuine trade, in both directions:
+#
+#   OFF (default): no request is ever cut short by the WAF. A slow or
+#                  black-holed upstream is bounded only by the client, and by
+#                  whatever timeout sits in front of the origin.
+#   ON:            a connection that exceeds a stage is severed. Pingora fails
+#                  the request (ConnectTimedout / ReadTimedout / WriteTimedout),
+#                  the client sees a 502, and the gateway logs one WARN line at
+#                  target `waf.upstream_timeout` naming the stage and peer. Any
+#                  legitimately slow request over the bound dies with the
+#                  attacks — file uploads, report generation, long polls.
+#
+# read_ms is the one that surprises people. It is an INACTIVITY timer, re-armed
+# on every read, not a total response deadline: a steady trickle never trips it
+# and a stalled stream trips it after read_ms of silence. That also makes it
+# lethal to Server-Sent Events and WebSocket, where minutes of silence are
+# normal. Size read_ms above your stream's heartbeat interval, or use
+# stream_exempt below and read its caveat first.
+#
+# [proxy.upstream_timeouts]
+# connect_ms       = 3000     # one TCP connect attempt
+# total_connect_ms = 5000     # TCP + TLS handshake, all address attempts
+# read_ms          = 30000    # silence allowed between upstream reads
+# write_ms         = 30000    # silence allowed between upstream writes
+# idle_ms          = 60000    # pooled keep-alive residency; never affects an
+#                             # in-flight request
+# stream_exempt    = false    # see below
+
+# stream_exempt = true drops read_ms/write_ms (only those two) for requests that
+# carry an `Upgrade` header or `Accept: text/event-stream`, so WebSocket and SSE
+# survive a read_ms that is shorter than their idle periods. Pingora draws no
+# such distinction itself — proxy_h1.rs:39-40 copies the peer's read/write
+# timeouts onto the upstream session before the upgrade is even known, and they
+# then govern the post-101 frames too — so this is the proxy's own exemption,
+# decided from the request headers when the peer is built.
+#
+# It ships OFF because both signals are client-supplied. With it on, anyone who
+# adds `Accept: text/event-stream` to a request has exempted themselves from
+# read_ms and has the unbounded behaviour back. Turn it on only when you really
+# serve long-idle streams through this proxy and accept that hole. Per-host
+# timeouts would be the precise answer — one value for an API backend, another
+# for an SSE backend — but the host table lives in the database and the admin UI,
+# so that is a later change; today the setting is global.
+#
+# HTTP/3 honours the same block, with two documented differences. The H3
+# forwarder does not use Pingora; it dials upstreams with reqwest, which offers
+# a smaller set of timers:
+#
+#   total_connect_ms -> reqwest connect_timeout (exact: DNS + TCP + TLS)
+#   connect_ms       -> connect_timeout, but ONLY when total_connect_ms is 0.
+#                       reqwest has no per-TCP-attempt timer, so in that
+#                       fallback connect_ms also has to cover DNS and TLS —
+#                       stricter on H3 than on HTTP/1.1.
+#   read_ms          -> reqwest read_timeout (exact: same inactivity semantics)
+#   write_ms         -> NOT ENFORCED. reqwest 0.13 has no write timeout. Setting
+#                       it logs a WARN at H3 startup so the gap is visible.
+#   idle_ms          -> reqwest pool_idle_timeout. NOTE: 0 does NOT mean
+#                       unlimited here. Every other reqwest timer defaults to
+#                       off, but pool_idle_timeout defaults to 90 SECONDS, so 0
+#                       leaves that 90 s default in place — which is exactly the
+#                       behaviour H3 has always had. Only a non-zero value moves
+#                       it.
+#   stream_exempt    -> applies to read_ms only (there is no write timer to
+#                       exempt). reqwest's read timeout is per-client, not
+#                       per-request, so H3 builds a second client for exempt
+#                       requests — and only when the exemption can actually bite.
+#
+# Leaving the whole block unset leaves the H3 client byte-for-byte as it was.
+
+[api]
+listen_addr = "0.0.0.0:9527"
+
+# ── Prometheus metrics ────────────────────────────────────────────────────────
+# On by default, and bound to loopback. Off by default would mean most
+# deployments run blind — no request rate, no block rate, no per-lane detection
+# cost, and none of the budget/degradation counters that tell you how much
+# inspection you are losing (see docs/dos-budget.md). A wildcard bind by default
+# would publish per-host request volume, block rate and detection counts by
+# phase to anyone who can route to the box, which is a map of the sites this WAF
+# fronts and which attacks against them are landing.
+#
+# The endpoint is UNAUTHENTICATED by design: Prometheus has no good way to carry
+# a JWT, and the alternative — reusing the admin token, which can rewrite rules
+# and replace certificates — puts a far more dangerous credential in the
+# monitoring system's config file. The bind address is the access control. Widen
+# it only behind a firewall you control; startup warns when you do.
+#
+# Deliberately NOT 9090: that is the port a Prometheus server itself listens on,
+# and a Prometheus scraping this WAF is very often the same box, so a 9090
+# default collides on exactly the deployment it was meant to serve. 9091 is
+# pushgateway, so it is out for the same reason. 9127 is unclaimed by both.
+[metrics]
+enabled = true
+listen_addr = "127.0.0.1:9127"
+
+# Upper bound on distinct `host` label values. This is the ONLY setting that
+# decides how many time series this process can produce: past the bound, hosts
+# are folded into a single `__other__` series, so series count is a property of
+# this number and not of the traffic. No other label is dynamic — client IP,
+# rule id, path and user agent are never labels, by construction. Roughly
+# 26 series per host plus a fixed ~230; 128 hosts is about 3.6k series.
+max_host_labels = 128
+
+
+[storage]
+database_url = "postgresql://prx_waf:prx_waf@postgres:5432/prx_waf"
+max_connections = 20
+
+# ── Retention (TTL) for the observability / PII tables ────────────────────────
+# Nine tables accumulate rows on the request, admin or sync path and every one of
+# them holds either personal data or dead security material. One background task
+# sweeps them all on the cadence below and deletes rows older than each table's
+# own window. Setting any window to 0 keeps that table's rows forever — the table
+# then grows without bound and startup logs a WARN naming the data being retained.
+
+# Lane 2 semantic shadow telemetry (client_ip + req_id per detection). Exists to
+# tune detection / false-positive rates, a short-horizon activity, so it sits at
+# the low end of the usual 30–90 day security-log range.
+semantic_observation_retention_days = 30
+
+# Rule detections behind the dashboard (client_ip, method, path, geo). A quarter
+# is the shortest window that still answers "new campaign or recurring?" and is
+# the conventional hot window for security logs (PCI DSS 10.5.1: three months
+# immediately available). Not longer, because every row carries a client IP.
+security_event_retention_days = 90
+
+# Blocked/logged requests (client_ip, path, query, captured request headers).
+# Kept in lockstep with security_events — the same incident from the request
+# side — and no longer, since headers can contain tokens and session cookies.
+attack_log_retention_days = 90
+
+# Admin API mutations (admin_username, admin source ip_addr). Deliberately much
+# longer: this is accountability data about a small known internal population,
+# not end-user PII, and one year is the common compliance floor (PCI DSS 10.5.1,
+# what SOC 2 / ISO 27001 auditors sample). Grows with admin activity, not traffic.
+audit_log_retention_days = 365
+
+# CrowdSec decision events (client_ip, scenario). The CrowdSec LAPI keeps the
+# authoritative history; these rows only answer "did the bouncer act on this IP?"
+# during integration checks or a block dispute.
+crowdsec_event_retention_days = 30
+
+# Cached CrowdSec LAPI decisions (value holds the banned client IP when
+# scope='Ip'). Keyed on the decision's own expiry, not row insertion time: a
+# decision is deleted once it has been expired for longer than this window. An
+# active decision (or one with no known expiry) is never touched regardless of
+# row age.
+crowdsec_decision_retention_days = 3
+
+# Refresh token hashes. Keyed on expires_at, but a revoked token is deleted on
+# the next sweep regardless of this window — it can never be redeemed again, so
+# there is no reason to wait out its natural expiry.
+refresh_token_retention_days = 7
+
+# Notification delivery records. message/error_msg are free text supplied by the
+# triggering event and may embed a client_ip, so the window matches
+# crowdsec_event_retention_days.
+notification_log_retention_days = 30
+
+# Aggregated per-host request/block counters — no personal data. Keyed on the
+# aggregation bucket's own period_start. Long window since there is no privacy
+# pressure, only storage cost, and the admin UI's trend views want it.
+request_stats_retention_days = 180
+
+retention_prune_interval_hours = 6      # sweep cadence; clamped to >= 1
+retention_prune_batch_size = 5000       # rows per DELETE; clamped to 1..=100000
+
+# ── Phase 5: Response Caching ─────────────────────────────────────────────────
+# `max_size_mb` is a real byte budget for resident response bodies, not an entry
+# count: each entry is charged its body + headers + cache key + a fixed 256 B of
+# bookkeeping, and the cache evicts (LRU/TinyLFU) to stay within the total. A
+# process running this config will not hold more than ~256 MiB of cached
+# responses. Watch the actual figure at `GET /api/cache/stats` (`bytes_used` vs
+# `max_bytes`); rising `evictions` with a poor hit rate means the budget is
+# smaller than your working set.
+#
+# No single response may occupy more than 1/16 of the budget (16 MiB here) —
+# one object large enough to evict everything else would thrash the cache
+# rather than serve from it. Oversized responses are streamed through
+# un-cached, never truncated, and counted as `oversize_rejects`. Separately the
+# proxy never caches a body over 8 MiB regardless of this setting.
+[cache]
+enabled = true
+max_size_mb = 256
+default_ttl_secs = 60
+max_ttl_secs = 3600
+
+# ── Phase 5: HTTP/3 (QUIC) ────────────────────────────────────────────────────
+# HTTP/3 needs a TLS cert + key, so it stays off for a zero-config single node.
+# It auto-enables once BOTH cert_pem and key_pem are configured (no need to also
+# flip `enabled`); uncomment those two lines to turn it on.
+#
+# ON A NON-443 PORT, REGISTER YOUR HOSTS WITH THAT PORT.
+#
+# A `[[hosts]]` entry is routable under `host:port`, and additionally under the
+# bare `host` only when its `port` is 80 or 443. HTTP/3 carries no `Host` header;
+# it is routed on RFC 9114's `:authority`, and clients put the port in it whenever
+# it is not the scheme default — `curl https://site.example:18443/` sends
+# `:authority: site.example:18443`. So with `listen_addr = "0.0.0.0:18443"` a host
+# declared as `port = 443` is looked up under `site.example:18443`, does not match
+# `site.example:443`, is refused the bare-hostname fallback because 18443 is not a
+# default port, and answers 404 — the upstream is never contacted and nothing in
+# the log says "port".
+#
+#     [http3]
+#     listen_addr = "0.0.0.0:18443"
+#
+#     [[hosts]]
+#     host = "site.example"
+#     port = 18443            # must equal the [http3] listen port, not 443
+#     remote_host = "127.0.0.1"
+#     remote_port = 8080
+#
+# This is the router's long-standing rule and HTTP/1.1 on a non-default port has
+# always obeyed it; HTTP/3 is simply the first protocol here that is commonly run
+# off-port. Serving the same site on both a default and a non-default port needs
+# one `[[hosts]]` entry per port.
+[http3]
+enabled = false
+listen_addr = "0.0.0.0:443"
+# cert_pem = "/etc/prx-waf/tls/cert.pem"
+# key_pem  = "/etc/prx-waf/tls/key.pem"
+
+# ── GeoIP-based access control ────────────────────────────────────────────────
+# Enabled by default. Pure-detection feature that degrades gracefully: when the
+# xdb database files are missing the service logs a warning and is skipped (no
+# blocking, no crash), and it has no effect until country/region rules are added.
+# Download the databases with:  prx-waf geoip download
+[geoip]
+enabled = true
+ipv4_xdb_path = "data/ip2region_v4.xdb"
+ipv6_xdb_path = "data/ip2region_v6.xdb"
+# Cache policy: full_memory (~20MB, fastest) | vector_index (~2MB) | no_cache
+cache_policy = "full_memory"
+
+# ── Phase 5: Security Hardening ───────────────────────────────────────────────
+[security]
+# List of IPs/CIDRs allowed to access the admin API.  Empty = allow all.
+# Plain IPv4 form only for IPv4 entries — see the note above [proxy].
+admin_ip_allowlist = []
+# Maximum request body size (bytes).  Default 10 MB.
+max_request_body_bytes = 10485760
+# Per-client rate limit for the admin API (req/s).  0 = disabled.
+# Default 100 req/s per client (burst 500): protects the management surface from
+# brute-force / scripted abuse without disrupting normal admin-UI usage.
+#
+# "Per client" means per IPv4 address, and per IPv6 /64 network. A single IPv6
+# client is normally routed a whole /64 (2^64 addresses it can rotate through
+# for free), so accounting per address would mean not accounting at all — the
+# limit would never engage and the bucket map would fill with single-use entries
+# that evict legitimate clients' state. The same /64 rule applies to the login
+# brute-force throttle and to per-host CC protection (cc_rps / cc_burst /
+# cc_ban_threshold). Consequence to know about: hosts sharing one /64 share one
+# budget. See docs/ipv6-rate-limit-aggregation.md.
+api_rate_limit_rps = 100
+# CORS origins for admin API.  Empty = deny all cross-origin (secure default).
+cors_origins = []
+
+# ── Example host configuration ────────────────────────────────────────────────
+# [[hosts]]
+# host = "example.com"
+# port = 80
+# remote_host = "127.0.0.1"
+# remote_port = 8080
+# guard_status = true
+# # `ssl` describes the SITE, not the upstream: it is what ACME issues and renews
+# # a certificate for. It ALSO decides how the origin is dialled, on both
+# # HTTP/1.1 and HTTP/3, whenever `upstream_ssl` is unset — which is why a TLS
+# # site in front of a plaintext 127.0.0.1 origin, the commonest arrangement
+# # there is, returns 502 until you say so. Say so with `upstream_ssl = false`.
+# # Leaving it unset keeps the historical behaviour and logs a warning at startup
+# # naming the host; set it either way and the warning goes.
+# ssl = true
+# upstream_ssl = false
+# # Detect but do not enforce: every block this host would produce is logged and
+# # the request is proxied through anyway. ModSecurity's `SecRuleEngine
+# # DetectionOnly`. Default false (enforce).
+# log_only_mode = false
+# # Administrative on/off. false answers every request for this host with 503
+# # Service Unavailable and never contacts the upstream. Default true (serving).
+# start_status = true
+# # Custom block-page body, replacing the built-in 403 page for this host.
+# # Placeholders {{req_id}}, {{rule_name}} and {{client_ip}} are substituted and
+# # HTML-escaped. Unset (default) serves the built-in template.
+# block_page_template = "<h1>Blocked</h1><p>{{rule_name}} — ref {{req_id}}</p>"
+#
+# Not settable here, and deliberately so — each is a `hosts` table column with
+# no reader in the request path, and a key that parses but does nothing is worse
+# than no key:
+#   remote_ip        nothing dials it; the upstream comes from remote_host/port
+#   remarks          admin-UI description for database hosts; use a # comment
+#   exclude_url_log  unimplemented — no code reads it, in any crate
+
+# ── Cluster Configuration (disabled by default — opt-in) ──────────────────────
+# Remove the leading '#' characters from the [cluster] section to enable.
+#
+# [cluster]
+# # Enable clustering. Default: false — zero behavior change for standalone deployments.
+# enabled = false
+#
+# # Unique node identifier. Auto-generated from hostname+uuid suffix if empty.
+# node_id = ""
+#
+# # Role assignment. "auto" participates in leader election.
+# # Values: "auto" | "main" | "worker"
+# role = "auto"
+#
+# # QUIC listen address for inter-node communication.
+# listen_addr = "0.0.0.0:16851"
+#
+# # Static seed nodes. At least one reachable seed required to join a cluster.
+# # seeds = ["10.0.0.1:16851", "10.0.0.2:16851"]
+# seeds = []
+#
+# # Join token presented by a worker during the join handshake. Generate with
+# # `prx-waf cluster token generate --ttl 24h` and copy it into every worker's
+# # config (or PRXWAF_CLUSTER_JOIN_TOKEN). The main validates it against the
+# # cluster CA key and burns its nonce on first use — an empty or reused token
+# # is rejected.
+# join_token = ""
+#
+# ⚠ PRODUCTION REQUIREMENT — set this to the full, fixed list of node ids
+# before going to production. Left empty (the default), election quorum is
+# computed from the *live* peer view instead of a fixed size: as peers get
+# evicted (dead-peer cleanup after missed heartbeats — normal behavior during
+# a network partition), the quorum denominator shrinks right along with them.
+# Taken to its conclusion, a single node that gets partitioned away from the
+# rest of the cluster will, once it has evicted its now-unreachable peers, see
+# itself as a "1-node cluster" and self-promote to Main WITHOUT an election —
+# indistinguishable, from its own point of view, from a genuine single-node
+# deployment. If the other side of the partition still holds a working
+# majority, you now have two Mains simultaneously accepting writes: split-brain.
+# Declaring `members` fixes the denominator to this list's length, so a
+# partitioned minority can never manufacture a majority no matter how many of
+# its peers it evicts. The list must be identical, byte-for-byte, on every
+# node in the cluster, and updated on every existing node (not just the new
+# one) whenever you add or remove a member.
+# members = ["node-a", "node-b", "node-c"]
+#
+# ⚠ KEEP FALSE — the cluster CA private key is the root of trust for the
+# whole mesh: mTLS peer identity, join tokens, and election vote grants are
+# all "does this chain to the CA and match the claimed node_id." Only the
+# main node holds this key by default (ca_key is empty on workers, and they
+# never read a CA key file). Flipping this to true makes the main encrypt its
+# CA private key (AES-256-GCM, keyed off cluster.crypto.ca_passphrase below)
+# and ship it to EVERY worker that joins, in memory, "for failover." That
+# turns a single compromised worker into a full CA compromise — mint certs
+# for any node_id, forge votes, become the accepted Main for the whole
+# cluster — instead of just that one node's blast radius.
+# #
+# # As of this version the trade is one-sided: the blob a worker receives is
+# # only ever stored (NodeState.ca_key_encrypted), and nothing ever decrypts it
+# # back into a usable CA key on promotion. You pay the full security cost above
+# # and get none of the automatic CA failover it exists for. Leave it false
+# # until that path is wired up. Even then, enable it only if every node that
+# # could receive the key sits in the same trust tier you'd put the CA key
+# # itself in, and ca_passphrase is a long random secret managed like the CA key
+# # (not a memorable string in a committed file). See
+# # docs/cluster-security-defaults.md before enabling.
+# replicate_ca_key = false
+#
+# [cluster.crypto]
+# ca_cert   = "/app/certs/cluster-ca.pem"
+# node_cert = "/app/certs/node.pem"
+# node_key  = "/app/certs/node.key"
+# # Auto-generate CA and node certs on first startup (required for initial main).
+# auto_generate       = true
+# ca_validity_days    = 3650   # 10 years
+# node_validity_days  = 365    # 1 year
+# renewal_before_days = 7      # auto-renew 7 days before expiry
+# # Passphrase used to encrypt the CA private key when cluster.replicate_ca_key
+# # = true above. Empty disables replication regardless of replicate_ca_key.
+# # Minimum 16 characters are enforced, but treat this as CA-key-grade
+# # material, not a password: generate it with a CSPRNG and store it in a
+# # secrets manager, identical on every node that might decrypt it.
+# ca_passphrase = ""
+#
+# [cluster.sync]
+# rules_interval_secs        = 10    # periodic rule version check
+# config_interval_secs       = 30
+# events_batch_size          = 100   # flush event batch at this count
+# events_flush_interval_secs = 5     # flush even if batch not full
+# stats_interval_secs        = 10
+# events_queue_size          = 10000 # drop oldest if worker falls behind
+#
+# [cluster.election]
+# timeout_min_ms        = 150    # random election timeout range (ms)
+# timeout_max_ms        = 300
+# heartbeat_interval_ms = 50     # main → workers heartbeat interval
+# phi_suspect           = 8.0
+# phi_dead              = 12.0
+#
+# [cluster.health]
+# check_interval_secs   = 5
+# max_missed_heartbeats = 3
+
+# ── Community Integration ─────────────────────────────────────────────────────
+# Share threat intelligence with the OpenPRX community network.
+# Enable to report detected attacks and receive the community blocklist.
+# Run `prx-waf community enroll` first to obtain machine_id and api_key.
+#
+# [community]
+# enabled = false
+# server_url = "https://community.openprx.dev"
+# api_key = ""           # Obtained from: prx-waf community enroll
+# machine_id = ""        # Obtained from: prx-waf community enroll
+# public_key = ""        # Ed25519 hex (64 chars). If set but invalid, init is refused.
+# batch_size = 50        # Number of signals to buffer before flushing
+# flush_interval_secs = 30   # Flush buffer even when batch_size not reached
+# sync_interval_secs = 300   # Blocklist sync interval (default: 5 minutes)
+
+# ── Threat-Intelligence IP Feeds (disabled by default — opt-in) ───────────────
+# Pull raw IP/CIDR blocklists from external open-source intelligence sources and
+# fold matching addresses into the WAF IP blacklist (403). NO feed is fetched
+# unless you uncomment an [[ip_feeds]] block below.
+#
+# ⚠ LICENSING — READ BEFORE ENABLING. These sources are free but carry terms:
+#   • ET Open (Emerging Threats) — BSD-licensed. Free to use.
+#   • Tor exit list              — CC0 / public domain. Free to use.
+#   • Spamhaus DROP              — free BUT requires ATTRIBUTION and FORBIDS
+#                                  some commercial redistribution. Review
+#                                  https://www.spamhaus.org/drop/ terms first.
+# Enabling a feed is your acknowledgement of its license. This is why the
+# default ships with everything commented out.
+#
+# format: "plain"         — one IP/CIDR per line; `#` and `;` comments tolerated
+#         "spamhaus_json" — Spamhaus DROP JSONL (one {"cidr":...} object/line)
+#
+# Emerging Threats Open — compromised / known-bad IPs (BSD license):
+# [[ip_feeds]]
+# name = "et-open-compromised"
+# url = "https://rules.emergingthreats.net/blockrules/compromised-ips.txt"
+# format = "plain"
+# update_interval_secs = 3600
+# enabled = true
+#
+# Tor exit nodes (CC0 / public domain):
+# [[ip_feeds]]
+# name = "tor-exit-nodes"
+# url = "https://check.torproject.org/torbulkexitlist"
+# format = "plain"
+# update_interval_secs = 3600
+# enabled = true
+#
+# Spamhaus DROP (Don't Route Or Peer) — ATTRIBUTION REQUIRED, see terms above:
+# [[ip_feeds]]
+# name = "spamhaus-drop"
+# url = "https://www.spamhaus.org/drop/drop_v4.json"
+# format = "spamhaus_json"
+# update_interval_secs = 86400
+# enabled = true
+
+# ── CrowdSec Integration ──────────────────────────────────────────────────────
+# CrowdSec needs an external LAPI endpoint + bouncer key, so it stays off for a
+# zero-config single node. It auto-enables once `api_key` is set (no need to also
+# flip `enabled`). A failed connection fails safe (logged, non-fatal).
+# Run `prx-waf crowdsec setup` for a guided walkthrough.
+#
+# [crowdsec]
+# enabled = false
+# mode = "bouncer"                   # bouncer | appsec | both
+# lapi_url = "http://127.0.0.1:8080"
+# api_key = ""                       # from: cscli bouncers add prx-waf-bouncer
+# update_frequency_secs = 10
+# fallback_action = "allow"          # allow | block | log (LAPI bouncer)
+# appsec_failure_action = "allow"    # allow | block | log (AppSec, independent)
+# persist_decisions = true           # mirror decisions to the DB; see below
+#
+# `fallback_action` — WHAT THE BOUNCER DOES WHEN IT HAS NOTHING TO ENFORCE.
+# It applies in exactly one state: the decision cache is EMPTY *and* the last
+# LAPI pull failed (or none has happened yet). In that state a cache miss carries
+# no information — the bouncer is not saying "this IP is clean", it is saying "I
+# never got the list".
+#
+#   allow  (default)  serve the request. The historical behaviour; unchanged.
+#   log               serve the request, but record a `crowdsec:lapi-unavailable`
+#                     security event for it, so the window is auditable. One
+#                     event per request for as long as the outage lasts.
+#   block             refuse the request with 403. Fail closed. A LAPI outage
+#                     then takes down every site behind this node, so only choose
+#                     it where refusing traffic beats admitting unvetted traffic.
+#                     The startup log WARNs when this is set.
+#
+# A pull that fails while decisions ARE cached does NOT trigger it: those
+# decisions are stale, not absent, and the bouncer keeps enforcing them. There is
+# deliberately no staleness deadline — bounding it would need a separate operator
+# -supplied tolerance, and silently inventing one would make `block` fire during
+# ordinary network blips.
+#
+# This is independent of `appsec_failure_action`, which governs the AppSec
+# engine's own outages (mode = "appsec" ignores `fallback_action` entirely,
+# because the decision cache is never consulted there).
+#
+# RESTART FAIL-OPEN AND `persist_decisions`. The bouncer enforces from an
+# in-memory decision cache that starts EMPTY on every process start, and the
+# first LAPI pull runs on a background task *after* the proxy starts serving. If
+# LAPI is unreachable at that moment — container start order, a network blip, the
+# CrowdSec container not up yet — the pull fails, the cache stays empty, and the
+# bouncer matches no IP at all: every previously banned client is allowed
+# through, for as long as LAPI stays down.
+#
+# `persist_decisions = true` (the default) mirrors every cached decision into the
+# `crowdsec_decisions` table and reloads the still-valid ones BEFORE the proxy
+# starts serving, so a restart with a dead LAPI keeps enforcing what it already
+# knew. Restored decisions are provisional: the first successful FULL pull
+# replaces the mirror wholesale and evicts every restored entry it does not
+# confirm, so a ban lifted while the process was down cannot be resurrected. The
+# startup log states how many decisions were restored, and a failed pull with an
+# empty cache is logged at ERROR naming the fail-open consequence.
+#
+# Set it to false only when banned client IPs must not be written to the database
+# at all (they are personal data — `storage.crowdsec_decision_retention_days`
+# bounds how long they are kept), or when the database is read-only. The startup
+# log then WARNs that the fail-open window is back.
+
+# ── [rules] — read by the CLI, NOT by the running proxy ───────────────────────
+#
+# There is a `[rules]` section in the config schema (`dir`, `hot_reload`,
+# `reload_debounce_ms`, `enable_builtin_owasp`, `enable_builtin_bot`,
+# `enable_builtin_scanner`, `[[rules.sources]]`). It is deliberately absent
+# here, because setting it would not change what the daemon does.
+#
+# `RuleManager` — the only consumer of those keys — is constructed by exactly
+# one CLI subcommand, `rules validate`, which parses a single file and reports
+# its errors (`crates/prx-waf/src/main.rs`). `sources list` and the `rules
+# update` refusal print `[[rules.sources]]` straight off the config. Nothing
+# else touches the section: the serving process never builds a `RuleManager`,
+# and the `rules` reads (`list`, `info`, `search`, `stats`, `export`) report the
+# enforced set instead — the CRS rules this build compiled, with the database
+# overrides layered on. What the request path actually uses is:
+#
+#   * the OWASP CRS set, compiled at startup from `rules/owasp-crs/`, a
+#     hardcoded path (`crates/waf-engine/src/checks/owasp.rs:53`). `rules.dir`
+#     does not move it and `enable_builtin_owasp = false` does not switch it
+#     off. Tune it with `[owasp]` below and with the per-host paranoia level.
+#   * every operator-managed rule — hosts, IP and URL lists, custom rules,
+#     sensitive-data patterns — from the database, over the admin API.
+#
+# `hot_reload` / `reload_debounce_ms` in particular reload nothing: the file
+# watcher they configure (`crates/waf-engine/src/rules/hot_reload.rs`) is never
+# started, and `prx-waf rules reload` is not implemented. Overrides are applied
+# to a running process with `POST /api/rules/reload`; an edited CRS file needs a
+# restart.
+#
+# `[[rules.sources]]` is likewise inert. `rules import` and `rules update` are
+# not implemented — both used to fetch or parse rules into a registry the
+# command then discarded, and both now refuse and say so. Nothing in this
+# codebase pulls a remote rule feed: a feed URL is a supply chain, and pinning,
+# signature verification and review-before-apply are not designed yet.
+#
+# The other directories under `rules/` (`advanced/`, `owasp-api/`,
+# `modsecurity/`, `cve-patches/`, `bot-detection/`, `custom/`) are not loaded by
+# anything, by decision rather than by omission: see the audit table in
+# `rules/README.md`.
+
+# ── OWASP CRS anomaly scoring ─────────────────────────────────────────────────
+#
+# How the OWASP CRS phase turns rule matches into one verdict.
+#
+# Upstream CRS does NOT block on the first rule that matches. Nearly every rule
+# carries `pass` (from `SecDefaultAction "phase:2,log,auditlog,pass"`) plus a
+# `setvar:tx.inbound_anomaly_score_plN=+%{tx.<severity>_anomaly_score}`, and one
+# dedicated rule — 949110 in REQUEST-949-BLOCKING-EVALUATION.conf:226 — denies
+# the request once the accumulated score reaches the threshold. The numbers below
+# are the ones CRS v4.25.0 itself ships (REQUEST-901-INITIALIZATION.conf: rules
+# 901100/901110 for the thresholds, 901140..901143 for the weights), so leaving
+# this section out reproduces stock CRS behaviour exactly.
+#
+# WHAT THIS DOES AND DOES NOT CHANGE. With `critical = 5` against a threshold of
+# 5, a single critical rule still blocks on its own — and 206 of the 216 enforced
+# REQUEST-phase rules in `rules/owasp-crs/` are critical. What changes is the
+# remaining 10, which are `warning` (+3): they now score and wait for a second
+# rule instead of blocking alone. That is upstream's own false-positive control,
+# not a relaxation of the rule set. The startup log prints the split.
+# (The other 58 enforced rules are response-phase; see below.)
+#
+# The paranoia level is per-host (`defense_json.owasp_paranoia`), not here. It
+# gates which rules are evaluated at all; a rule above the host's level
+# contributes nothing, exactly as upstream's tx.inbound_anomaly_score_pl1..pl4
+# buckets do.
+#
+# RESPONSE PHASE. The CRS response rules (950–956, `rules/owasp-crs/data-leakage*`
+# and `web-shells.yaml`) are evaluated against a SECOND, independent accumulator
+# with its OWN threshold, exactly as upstream does: those rules only ever
+# `setvar:tx.outbound_anomaly_score_plN=+…` and rule 959100 in
+# RESPONSE-959-BLOCKING-EVALUATION.conf compares the total against
+# `tx.outbound_anomaly_score_threshold`, which CRS initialises to **4** — not to
+# the inbound 5. With the weights below that means a single `error` response rule
+# acts on its own, which is upstream's posture and not a local decision.
+#
+# What "acts" means here is narrower than for a request, and structurally so: the
+# response status line is already on the wire by the time a body rule can fire, so
+# enforcement withholds bytes and aborts the stream rather than answering 403 (see
+# crates/gateway/src/response.rs). Because a truncated page is a visibly broken
+# one, the response phase DEFAULTS TO OBSERVE — it logs and delivers. Enforcement
+# is opt-in through `PRXWAF_RESPONSE_INSPECT_MODE=enforce`.
+[owasp]
+anomaly_scoring = true                # false → first matching rule blocks (STRICTER than upstream; FP source)
+critical_anomaly_score = 5            # tx.critical_anomaly_score
+error_anomaly_score = 4               # tx.error_anomaly_score
+warning_anomaly_score = 3             # tx.warning_anomaly_score
+notice_anomaly_score = 2              # tx.notice_anomaly_score
+inbound_anomaly_score_threshold = 5   # tx.inbound_anomaly_score_threshold — CRS 949110 denies at >= this
+outbound_anomaly_score_threshold = 4  # tx.outbound_anomaly_score_threshold — CRS 959100 acts at >= this
+
+# ── Rule-hit audit log ────────────────────────────────────────────────────────
+# One line per CRS rule that matched, plus one line for the anomaly-score verdict,
+# in the bracketed `[id "942100"] [msg "..."]` shape ModSecurity writes to the web
+# server error log.
+#
+# WHY, given `security_events` exists: that table records the *verdict* — one row,
+# one rule, the heaviest contributor. Since anomaly scoring landed, a request can
+# match three rules and still be allowed, and nothing anywhere records that. This
+# file does, which is what makes a threshold or a paranoia level tunable from
+# evidence instead of from guesswork.
+#
+# OFF BY DEFAULT. Enabling it opens a file and writes to it; no existing
+# deployment asked for that.
+#
+# PII: request *metadata* only — client IP, host, method, URI path (the set
+# `attack_logs` already stores). The query string is opt-in and the matched data
+# is never written. `max_size_mb` / `keep_rotations` bound both the disk cost and
+# how long that metadata survives, the way `[storage] *_retention_days` bounds the
+# database tables. Writes happen on a background task through a bounded channel,
+# so the request path never waits on the disk.
+#
+# [audit_log]
+# enabled = false
+# path = "logs/audit.log"
+# max_size_mb = 64            # rotate past this size; 0 = never rotate
+# keep_rotations = 3          # generations kept (audit.log.1 … .3); the oldest is deleted
+# include_query = false       # append ?query to the logged URI — user data, opt in deliberately
+# marker_header = ""          # echo this header's value as a log marker; "" = off.
+#                             # Set to "X-CRS-Test" for go-ftw log mode: a request
+#                             # carrying it logs only the marker, mirroring upstream
+#                             # CRS's rule 999999 + ctl:ruleRemoveById=1-999999.
+
+# ── Lane 2 Semantic Content-Security Engine ───────────────────────────────────
+# Additive semantic scoring layer (SQLi/RCE/…) that sits behind the frozen legacy
+# detectors. P1b ships the first real detector (structural SQLi).
+#
+# DEFAULT-ON SHADOW (log_only): the lane is ON by default (`enabled = true`) in
+# this shipped config, but runs in shadow — it detects + logs + persists a
+# de-identified observation and NEVER blocks. Target-practice measured 0 false
+# positives and 100% detection on the bypass corpus, and every preprocessing /
+# detection step is bounded by the budget caps below, so shadow-on is a safe
+# default. Flip `enforcement_mode` (or a per-family override, below) to change the
+# posture. The shipped `log_only` here is byte-for-byte identical to the pre-E0
+# behaviour — operators must opt in explicitly to enforce.
+#
+# enforcement_mode truth table (when `enabled = true`):
+#   off       → the lane does NO work: no detection, no LogOnly event, no
+#               `semantic_observations` row. Equivalent to `enabled = false`.
+#   log_only  → SHADOW: detect + log a LogOnly security event + persist a
+#               de-identified observation. NEVER a Block.
+#   enforce   → BLOCK-CAPABLE (E0). A Block is produced ONLY when ALL of these
+#               hold: the process has passed the restart warmup window
+#               (breaker.window), the request's canary bucket is inside
+#               `rollout_bps`, the circuit breaker is closed, the host is NOT in
+#               `log_only_mode`, and the Block is corroborated by a directly-
+#               observable (non-blind/-synthetic) view. Otherwise it stays shadow
+#               `Log`. With the shipped `rollout_bps = 0` even `enforce` blocks
+#               nothing (empty canary) — set `rollout_bps` to opt in gradually.
+#
+# A zero-config install with no config file at all also leaves the lane OFF (the
+# compiled default is `enabled = false`).
+[content_security]
+enabled = true                        # master switch (default-on SHADOW; log_only never blocks)
+enforcement_mode = "log_only"         # off | log_only (shadow) | enforce (block-capable, opt-in, canary-gated)
+dialect = "generic"                   # global; per-host dialects not claimed in P1
+hpp = false                           # HTTP-parameter-pollution synthetic views (global off)
+rollout_bps = 0                       # canary width in basis points (0..10000); 0 → enforce blocks nothing
+rollout_salt = ""                     # stable salt for deterministic canary bucketing
+
+# ── Per-rule switches ─────────────────────────────────────────────────────────
+# Every Lane 2 detector rule ships either on or off. These two lists are how a
+# rule's state is changed without editing Rust and cutting a release.
+#
+# All 115 of them, including the ones whose detector decides in code rather than
+# by matching a pattern — the five SQL-AST structures, the shell-AST RCE rules,
+# the nine XSS DOM constructs, the two XSS JS token classes and the two pickle
+# opcode grades. `rules semantic` marks those `code` in its DECIDES column, which
+# says how a rule matches and not how it is switched: switching one off leaves
+# its detector running (still parsing, still feeding the corroboration channel)
+# and merely stops it naming that construct, so the next-strongest enabled
+# construct on the same input is still reported. A `table` rule is compiled out
+# of its detector's regex set and cannot match at all. This mattered:
+# `docs/lane2-latent-pressure.md` traced three of the ten benign-corpus false
+# positives to `xss.script_tag` and `xss.event_handler`, which until v0.2.192 no
+# configuration could reach — the only hammers were the whole `xss` family or the
+# whole lane, both of which cost far more detection than the two constructs were
+# producing.
+#
+# One key the engine emits is deliberately NOT switchable: `ast.comment_obfusc`
+# is the label the AST SQLi detector puts on whichever structure it already
+# matched when the view carried a comment marker, so it has no confidence of its
+# own and nothing to switch. Disable the structure instead.
+#
+# The thirty-one that ship off are no longer "unmeasured": `docs/lane2-rule-pricing.md`
+# priced all thirty-eight of the then-default-off rules one at a time against the
+# `tests/lane2/` corpus, and `v0.2.187` shipped the seven that cost nothing on.
+# What is left off is off for a reason the document names per rule — most of them
+# recover no attack at all, several fire on benign traffic while recovering
+# nothing, and the interesting ones score their false positive identically to the
+# attack they catch, so no threshold separates the two. Eleven of the thirty-one
+# matched nothing in either direction on 390 rows, which is no information rather
+# than a clean bill.
+#
+#   rules_enabled  = ["nosql.comparison_operator", "xxe.entity_expansion"]
+#   rules_disabled = ["sql.union_select"]
+#
+# Both are EMPTY by default, which is exactly the compiled-in posture: no rule
+# changes state, and the detector sets are byte for byte what they always were.
+#
+#   * `prx-waf rules semantic` lists every key these accept, what it costs in
+#     confidence, and whether the loaded config runs it. There is no other way to
+#     read the vocabulary — the rules live in the engine's tables.
+#   * A key that names no rule REFUSES STARTUP. It is not ignored and it is not
+#     warned about: a rule switch that silently does nothing is indistinguishable
+#     from one that works, which is the most expensive kind of config bug this
+#     repository has shipped.
+#   * The same key in both lists refuses startup too. There is no precedence
+#     rule, because there is no obvious reading of that config.
+#   * `rules_disabled` is a detection this WAF stops performing. Every key in it
+#     is named in a startup WARN. It exists because the alternative — silencing a
+#     misfiring rule by turning off its whole family or the whole lane — costs
+#     more detection than the rule was producing.
+#   * Turning a rule on changes what gets DETECTED, not what gets BLOCKED. The
+#     enforcement gates below (mode, thresholds, rollout, breaker) still apply,
+#     and in the shipped `log_only` posture nothing blocks either way. Measured
+#     across all thirty-eight, exactly ONE rule (`sql.stacked`) changed a blocking
+#     decision at all, and it did so by corroborating two rules already on.
+#   * Measure a newly enabled rule against BOTH halves of `tests/lane2/` before
+#     believing it is free, and read the `touched` column rather than the FP
+#     column: a rule that fires on twenty benign rows and pushes none of them over
+#     a threshold shows up as zero false positives and is one weight change away
+#     from being a lot of them.
+rules_enabled = []
+rules_disabled = []
+
+# Per-family enforcement overrides (E0). Each key is an attack family
+# (sql_injection / rce / xss / traversal); each value is off | log_only | enforce
+# and overrides `enforcement_mode` for THAT family only. A family not listed here
+# inherits the global mode, so this table is EMPTY by default (→ pure global
+# posture, zero behaviour change). This lets an operator switch the single
+# highest-confidence family to enforce while the rest stay shadow, e.g.:
+#   [content_security.enforcement_overrides]
+#   sql_injection = "enforce"
+#
+# ── A3 contract: per-host Lane 1 toggles vs Lane 2 families (READ THIS) ────────
+# The per-host Lane 1 legacy checker toggles (HostConfig.defense_config.sqli /
+# .xss / .rce / .dir_traversal) and the Lane 2 semantic families here are TWO
+# INDEPENDENT switch sets. Turning off a host's Lane 1 sqli checker does NOT turn
+# off that host's Lane 2 sql_injection family — they must be managed separately.
+# The single per-host total kill switch for BOTH lanes' blocking is the host's
+# `log_only_mode`: when a host is in log_only_mode, every Lane 1 veto AND every
+# Lane 2 enforce Block is downgraded to a LogOnly event for that host. (Runtime
+# per-host, per-detector Lane 1 gating of Lane 2 is still a backlog item, but the
+# Lane 1 toggles themselves DO have a runtime write path: the admin API persists
+# them to hosts.defense_json and projects them onto the live HostConfig without a
+# restart. Contract ② — the two switch sets stay independent — applies either way.)
+[content_security.enforcement_overrides]
+
+[content_security.budget]             # deterministic DoS work caps (conservative)
+max_fields_per_phase = 64
+max_views_per_field = 12
+max_ast_attempts_per_request = 6
+max_ast_input_bytes_total = 262144
+max_html_parse_attempts_per_request = 6    # XSS DOM detector HTML5 fragment-parse cap (P-XSS-1)
+max_html_parse_input_bytes_total = 262144  # total bytes handed to the HTML parser per request
+max_tokens_per_view = 512
+max_preprocess_output_bytes_total = 524288
+max_field_input_bytes = 16384         # per-field input cap, checked before any decode/alloc
+max_decode_rounds = 3
+
+# ── Lane 1 body budget — ON BY DEFAULT at 64 KiB, and here is what it costs ───
+# The only work budget that applies to Lane 1: the four frozen legacy regex
+# detectors (sqli / xss / rce / dir_traversal). Lane 2 has the caps above and the
+# CRS body processors stop at a hardcoded 64 KiB; Lane 1 had nothing, so its cost
+# tracked body size all the way to the 10 MiB inspection ceiling.
+#
+# WHY IT IS ON. Measured on a Ryzen 9 5900HX, CPU µs per request over the same
+# binary with detection off (tests/perf/RESULTS.md), UNBOUNDED:
+#
+#             small GET   1 KiB JSON   64 KiB upload   1 MiB body
+#   Lane 1        +83        +616         +21,469       +102,228
+#   CRS PL1       +88        +487            +199         +4,667
+#   Lane 2        +41        +127             +74            +20
+#
+# Those figures were measured on one worker thread, so read them PER THREAD: an
+# unbounded Lane 1 serves ~47 rps of 64 KiB uploads and ~9 rps of 1 MiB bodies
+# per thread. `worker_threads` above multiplies that, it does not change it —
+# body size, not request rate, is what exhausts prx-waf, and it needs no evasion
+# of any kind, just an unauthenticated client that can POST. That is a denial of
+# service, not a tuning preference, which is why the bound ships on. With it, the
+# per-request cost on those two workloads drops by more than an order of
+# magnitude (docs/dos-budget.md §2.2).
+#
+# WHAT IT COSTS YOU. A body larger than `max_body_bytes` is SKIPPED by those four
+# detectors — not truncated. Zero body bytes are examined, so a payload anywhere
+# in an oversized body is invisible to Lane 1. Still inspected: the path, query
+# string, cookies, the scanned request headers, every CRS rule (its own 64 KiB
+# structured cap, unlimited raw-body scan) and Lane 2 (its own budget). Every skip
+# is counted, WARNed (at most one line per 30 s) and marked `degraded` on the
+# verdict — "not inspected" is never allowed to look like "inspected and clean".
+# This is the same "skip past the cap" semantic the CRS body processors already
+# use, deliberately, so there is one rule to learn and one boundary — 64 KiB — at
+# which both detection chains stop reading a body.
+#
+# HOW TO SIZE IT. Set it just above the largest body your application legitimately
+# posts. If you take file uploads, note that the budget is judged from the
+# declared Content-Length as well as from the 64 KiB inspection window, so a large
+# declared body is skipped from its first window rather than after paying for one.
+# A chunked request declares no length; with a budget at or above ~68 KiB such a
+# body still gets scanned in full.
+#
+# `0` MEANS UNLIMITED, and it is a DoS surface. It restores full Lane 1 body
+# coverage together with the unbounded per-request CPU above; the process logs a
+# WARN at startup when it is set. Choose it deliberately, with a rate limiter or
+# a body-size cap in front.
+[content_security.lane1]
+max_body_bytes = 65536                # 64 KiB, same boundary as the CRS body
+                                      # processors. 0 = UNLIMITED (see above).
+
+[content_security.breaker]            # anomaly-rate circuit breaker
+window_secs = 300
+min_samples = 200
+anomaly_rate_threshold = 0.05
+cooldown_secs = 900
+
+# Per-attack scoring families (enabled ones require weights summing to 1.0).
+# SQLi is defined with the single structural detector. The family only runs when
+# the lane above is `enabled = true`.
+#
+# hard_veto_allowlist is EMPTY: no rule is authorised for single-hit Block before
+# holdout calibration (plan v2.2 "先标定、后授权"). Even if a rule were listed, in
+# the P1b shadow posture it can only be logged, never enforced.
+#
+# The structural detector ships high-noise rules (stacked / chr / hex /
+# information_schema) DISABLED by default (plan v2.2). Only the lower-FP rules
+# (into_outfile / dangerous_fn / union_select / union_null / version_comment) run
+# by default; the rest await holdout data before being turned on.
+[content_security.attacks.sql_injection]
+enabled = true
+log_threshold = 30
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+# Two detectors, equal contribution (Σ = 1.0). A single detector firing alone
+# scores 0.5 × its confidence; the lowest-confidence default-on structural rule is
+# version_comment (conf 70 → 35), so log_threshold = 30 keeps EVERY single
+# default-on detector hit observable in shadow (35 ≥ 30, and the higher-confidence
+# rules well above). log_threshold = 40 used to silence single hits below conf 80
+# (union_select 72 → 36, union_null 78 → 39, version_comment 70 → 35 all < 40),
+# dropping their shadow observations — the calibration data the shadow phase exists
+# to collect. A Block recommendation still requires BOTH the structural regex
+# detector AND the sqlparser AST detector to corroborate on the same field
+# (0.5·c_struct + 0.5·c_ast ≥ 80), so no single detector can recommend Block. Still
+# shadow (log_only) regardless of score.
+[content_security.attacks.sql_injection.weights]
+struct_rule = 0.5                     # OpenRASP-style structural / regex detector (P1b)
+ast = 0.5                             # sqlparser-rs true-AST detector (P2)
+
+# RCE (shell command injection) — P1c structural detector. Runs on the Lane-2
+# decode/normalise views (base64/hex/entity/comment-strip + SHELL de-obfuscation)
+# that the frozen Lane 1 RceCheck's URL-decode-only path cannot see. Default-on
+# rules are context-narrowed (reverse-shell fingerprints, `$(cmd)` substitution,
+# `sh -c` exec flag, pipe-to-shell, fetch+arg, sensitive-file read); the high-noise
+# rules (bare separator + common command, backtick-wraps-anything) ship DISABLED
+# and await holdout calibration.
+[content_security.attacks.rce]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+# Two-detector corroboration (T1-A): a Block needs BOTH the structural regex and
+# the true shell-AST detector (0.5·c_struct + 0.5·c_ast), so no single detector
+# recommends Block. Still shadow (log_only) — never enforced pre-holdout.
+[content_security.attacks.rce.weights]
+rce = 0.5                             # self-authored structural shell-injection detector
+rce_ast = 0.5                         # brush-parser true shell-AST detector (T1-A)
+
+# Traversal T1 (encoded path traversal) — P1c structural detector. T0 is the
+# frozen Lane 1 DirTraversalCheck (raw `../`, `%2e%2e`, overlong, sensitive abs
+# paths). This additive T1 re-catches those structures on the Lane-2-only decode
+# views (a traversal wrapped in base64, or split by quotes so `/etc/passwd` never
+# appears raw). Default-on: encoded / overlong / sensitive-absolute (almost never
+# legitimate); the plain-`../` rule ships DISABLED (relative imports are too noisy)
+# and awaits holdout calibration.
+[content_security.attacks.traversal]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.traversal.weights]
+traversal = 1.0                       # segment-aware traversal detector
+
+# XSS (P-XSS-1/2) — two-detector HTML5-semantic family. The DOM detector
+# (`xss_dom`, P-XSS-1) upgrades XSS from the frozen Lane 1 regex (kept, additive)
+# to a WHATWG fragment parse: it fires only on structures that REALLY parse into
+# executable content — a `<script>` element, an `on*=` handler on a genuinely-
+# parsed element, a dangerous URL scheme (`javascript:` / `data:text/html` /
+# `vbscript:`) on a real URL attribute, or `<svg onload>` / `<iframe srcdoc>`.
+# Text that merely contains `onclick=` or `<script` (bug comments, docs, CSV, URL
+# paths) parses to NO such element and stays clean — the false-positive win over
+# the Lane 1 regex. The JS-token detector (`xss_js`, P-XSS-2) is the second
+# detector: from that SAME single parse it classifies only ATTACK-SPECIFIC JS
+# tokens inside the parsed event-handler values and `javascript:` URL bodies —
+# credential/storage theft (document.cookie/document.domain/localStorage), dynamic
+# code execution (eval/execScript/import) and obfuscation decode
+# (atob/String.fromCharCode/unescape). It deliberately does NOT fire on the plain
+# JS a legitimate inline handler routinely carries (a bare fetch/XMLHttpRequest,
+# setTimeout, location navigation, .src= assignment, innerHTML write): those are
+# evidence of "this is JS", not of an attack. Narrowing to attack-specific verbs
+# is what keeps xss_js independent of xss_dom — a real handler trips the DOM
+# structure but not the token detector. Runs on every decode view
+# (base64/hex/entity), so encoded XSS surfaces too; blind-decoded hits are never
+# hard-veto-capable.
+#
+# Two detectors, equal contribution (Σ = 1.0), mirroring SQLi. A single detector
+# firing alone scores 0.5 × its confidence; the lowest default-on construct is
+# `xss.data_html_url` (conf 82 → 41) and every other default-on DOM/JS construct
+# is higher (event_handler 85 → 42.5, js_sink 85 → 42.5, iframe_srcdoc 85 → 42.5,
+# svg_onload 88 → 44, js_exfil 88 → 44, script_tag 90 → 45), so log_threshold = 40
+# keeps EVERY single default-on hit observable in shadow. Corroboration raises the
+# BLOCK bar: reaching 0.5·c_dom + 0.5·c_js ≥ 80 needs the DOM structure AND a JS
+# token on the same field, so no single detector can recommend Block —
+# e.g. `<img onerror=eval(document.cookie)>`. NOTE this is a higher Block bar, NOT
+# an independent-evidence guarantee for the mainstream XSS surface: a real inline
+# handler contains real JS, so DOM-structure and JS-value are correlated there —
+# the discrimination comes from xss_js only counting attack-specific actions
+# (above), not from the two signals being independent. A legitimate
+# `onclick="fetch('/api')"` therefore trips xss_dom alone (Log), not corroboration.
+# The Block bar still needs holdout calibration on real traffic before it can gate
+# enforcement; everything here is shadow (log_only) and never blocks. The noisy
+# `xss.object_embed` / `xss.base_href` DOM constructs ship DEFAULT-OFF (fire-drill
+# FP-4: legitimate media/PDF embeds and SPA `<base href>` hit them 3/3).
+[content_security.attacks.xss]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.xss.weights]
+xss_dom = 0.5                         # HTML5 DOM semantic detector (P-XSS-1)
+xss_js = 0.5                          # lightweight JS-token detector (P-XSS-2)
+
+# XXE (XML external entity) — T2-A single-detector structural family. Matches the
+# DTD / prolog markers of an XML-external-entity attack (external
+# `<!ENTITY … SYSTEM/PUBLIC>`, parameter-entity `<!ENTITY % …>` definitions,
+# internal-entity expansion / billion-laughs, and — default-off — external
+# `<!DOCTYPE … SYSTEM/PUBLIC>` and bare `%name;` references) on the SAME normalised view text as
+# the other structural detectors. It runs NO XML parser: the XXE grammar is a set
+# of textual markers, and not parsing removes the entire parse-time DoS surface
+# (billion-laughs entity expansion / deep nesting / oversized entities) — the
+# input is already length/token-bounded by the preprocessor budget, so every rule
+# is a bounded linear scan and the billion-laughs indicator is a bounded frequency
+# count, never an expansion. Single detector → weight 1.0; FP control is by narrow
+# default-on rules (external entity decl / parameter-entity def, essentially never
+# benign; three-or-more internal entity decls, priced at zero benign contact in
+# v0.2.187) + default-off high-noise rules (external DOCTYPE as used by every XHTML
+# page, which costs one corpus false positive, and bare `%name;`). Shadow
+# (log_only): a single default-on hit scores its confidence (entity_external 90,
+# param_entity_def 80, entity_expansion 65 — the last of which is under
+# block_threshold and can therefore only ever log) and is recorded, never blocked.
+# hard_veto_allowlist empty until holdout.
+[content_security.attacks.xxe]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.xxe.weights]
+xxe_struct = 1.0                      # structural XXE detector (T2-A)
+
+# NoSQL (MongoDB-style operator) injection — T2-B single-detector structural family.
+# The signal lives in a JSON OBJECT KEY (`{"pw":{"$ne":null}}` — `$ne` is the key),
+# not a string value, so the body field-extractor additionally surfaces every
+# `$`-prefixed JSON key as its own leaf (serde has already unicode-unescaped it, so a
+# `$`-encoded operator is caught); the detector anchored-matches known operators
+# against those leaves. It runs NO query engine and adds no parse surface beyond the
+# already-bounded JSON walk (depth / node / field budgets), so a deep / billion-laughs
+# JSON body is declined by the same guard the value extraction uses. FP honesty: a
+# reverse proxy cannot know the backend is MongoDB and comparison operators recur in
+# legitimate JSON APIs, so this is a FP-prone family. Single detector → weight 1.0;
+# FP control is the CONFIDENCE SPREAD, not enablement: `$where`/`$function`/
+# `$accumulator` (the server-side-JS-execution operators a client API essentially
+# never lets a user control) at 90, then `$expr` at 75 (it evaluates an aggregation
+# expression but does not run arbitrary JS), `$regex` at 60, comparison
+# `$ne`/`$gt`/… at 55, logical `$or`/`$and`/`$nor` at 45. The four weak ones shipped
+# default-off until v0.2.187, when the pricing sweep found they touch none of the
+# 220 benign corpus rows — they look only at `$`-prefixed JSON object KEYS, which a
+# filter API taking its query in a documented parameter never produces. All four sit
+# under block_threshold, so they can log and never block. Shadow (log_only): a hit is
+# recorded/logged, never blocked.
+# hard_veto_allowlist empty until holdout.
+[content_security.attacks.nosql_injection]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.nosql_injection.weights]
+nosql_struct = 1.0                    # structural NoSQL operator detector (T2-B)
+
+# SSTI (server-side template injection) — T2-C single-detector structural family.
+# Detects expression-delimiter + dangerous-sink CO-OCCURRENCE and polyglot exec /
+# reflection / sandbox-escape sinks (`freemarker.template.utility.Execute`,
+# `T(java.…)` SpEL type evaluator, `getClass().forName(`, `__import__(`, the Python
+# `__mro__`/`__subclasses__`/`__globals__` dunder chain, `<% … system(…) %>`) on the
+# SAME normalised view text as the other structural detectors. It runs NO template
+# engine and has NO parser at all — every rule is a single bounded-regex scan over the
+# already length/token-bounded preprocessor output, so there is no recursion and thus
+# NO parse-time stack-overflow / template-expansion DoS surface (the P0 depth-bound
+# red-line targets recursive parsers; a pure-regex detector has none). HONEST BOUNDARY
+# (RASP ceiling): a reverse proxy sees only the payload and can never confirm the
+# backend actually evaluates the template (`{{7*7}}` is only known to be SSTI once
+# something renders it to `49`); these rules judge whether a payload LOOKS structurally
+# like SSTI, not whether it truly executed. FP honesty: SSTI is the worst FP family —
+# bare `{{ }}` / `${ }` / `#{ }` delimiters are ubiquitous in legitimate content (JS
+# template literals incl. the i18n `${t('key')}` idiom, Angular/Vue interpolation,
+# SCSS/CSS-in-JS, shell `${VAR}`, Ruby interpolation), so EVERY bare-delimiter rule is
+# DEFAULT-OFF. Single detector → weight 1.0; FP control is by narrow DEFAULT-ON rules
+# (exec/reflection/sandbox sinks that are essentially never benign + delimiter-gated
+# co-occurrence like `{{…config.items…}}` / `<%… system(…) %>`) + DEFAULT-OFF
+# high-noise rules (bare delimiters, `{{7*7}}` arithmetic probe, lone `.__class__`,
+# lone `getClass(`, bare FreeMarker/Velocity directives) held back until holdout
+# calibration. Shadow (log_only): a default-on hit is recorded/logged, never blocked.
+# hard_veto_allowlist empty until holdout.
+[content_security.attacks.ssti]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.ssti.weights]
+ssti_struct = 1.0                     # structural SSTI detector (T2-C)
+
+# LDAP injection — T2-D single-detector structural family. Detects LDAP
+# search-filter injection: a payload that closes an existing filter clause and
+# re-opens a new one carrying a logical operator (`)(|(`) or an attribute
+# assignment (`)(uid=`), the canonical wildcard auth-bypass (`*)(uid=*`), and the
+# RFC-4515 hex-escape (`\29\28`) and null-byte truncation (`))\00`) evasion
+# variants — on the SAME normalised view text as the other structural detectors.
+# It runs NO LDAP parser and has NO parser at all: every rule is a single
+# bounded-regex scan over a backtracking-free automaton (linear time regardless of
+# input), so there is no recursion, no catastrophic-backtracking (ReDoS) and thus
+# NO parse-time stack-overflow / DoS surface (the P0 depth-bound red-line targets
+# recursive parsers; a pure-regex detector has none). HONEST BOUNDARY (RASP
+# ceiling): a reverse proxy sees only the payload and can never confirm the backend
+# actually issues an LDAP search against it (the same field could feed SQL, a log
+# line, or nothing); these rules judge whether a payload LOOKS structurally like an
+# LDAP filter injection, not whether an LDAP query truly consumed it. FP honesty:
+# LDAP filter metacharacters (`*` `(` `)` `&` `|`) recur EVERYWHERE in legitimate
+# text, URLs and code, so EVERY bare-metacharacter rule is DEFAULT-OFF. Single
+# detector → weight 1.0; FP control is by narrow DEFAULT-ON rules (structural
+# filter-break CO-OCCURRENCE + escape/null-byte evasion signatures that are
+# essentially never benign) + DEFAULT-OFF high-noise rules (generic `)(<any>=`
+# break, bare `(|(` grouping, lone `*`/`(`/`)`/`&`/`|`) held back until holdout
+# calibration. Shadow (log_only): a default-on hit is recorded/logged, never
+# blocked. hard_veto_allowlist empty until holdout.
+[content_security.attacks.ldap_injection]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.ldap_injection.weights]
+ldap_struct = 1.0                     # structural LDAP-injection detector (T2-D)
+
+# XPath injection — T2-E single-detector structural family. Detects XPath /
+# XQuery injection: a payload that closes an existing location-step / predicate /
+# string literal and re-opens a new node path or tautology to subvert node
+# selection or bypass authentication — a node-axis union (`] | //`), a
+# quote-closed tautology (`' or '1'='1`), a predicate/quote close chained to a
+# logical operator (`'] or`), a logical operator immediately calling an XPath
+# node function (`' or position()`, `or count(`), an XPath string function pulling
+# from an absolute axis (`count(//`, `substring(name(`), and a node axis with a
+# functional predicate (`//*[contains(`) — on the SAME normalised view text as the
+# other structural detectors. It runs NO XPath parser and has NO parser at all:
+# every rule is a single bounded-regex scan over a backtracking-free automaton
+# (linear time regardless of input), so there is no recursion, no
+# catastrophic-backtracking (ReDoS) and thus NO parse-time stack-overflow / DoS
+# surface (the P0 depth-bound red-line targets recursive parsers; a pure-regex
+# detector has none). HONEST BOUNDARY (RASP ceiling): a reverse proxy sees only
+# the payload and can never confirm the backend actually evaluates an XPath / XQuery
+# expression against it (the same field could feed SQL, a log line, or nothing);
+# these rules judge whether a payload LOOKS structurally like an XPath injection,
+# not whether an XPath query truly consumed it. (The quote tautology deliberately
+# overlaps the SQLi family; both record independently, which is fine.) FP honesty:
+# XPath tokens (`//`, `or`/`and`, `[`/`]`, `count(`/`substring(`) recur EVERYWHERE
+# in legitimate text, URLs and code, so EVERY bare-token rule is DEFAULT-OFF.
+# Single detector → weight 1.0; FP control is by narrow DEFAULT-ON rules
+# (structural CO-OCCURRENCE signatures that are essentially never benign) +
+# DEFAULT-OFF high-noise rules (bare `//`, bare `or`/`and`, lone `[`/`]`, bare
+# `count(`) held back until holdout calibration. Shadow (log_only): a default-on
+# hit is recorded/logged, never blocked. hard_veto_allowlist empty until holdout.
+[content_security.attacks.xpath_injection]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.xpath_injection.weights]
+xpath_struct = 1.0                    # structural XPath-injection detector (T2-E)
+
+# Unsafe deserialization — T2-F single-detector structural family. Detects
+# cross-language serialized-object injection / gadget chains by SIGNATURE, NOT by
+# deserializing: it matches each language's serialization FORMAT MAGIC plus the
+# KNOWN EXPLOIT GADGET CLASS / DANGEROUS OPCODE that weaponises it — Java stream
+# magic in base64 (`rO0AB…`, i.e. `\xAC\xED\x00\x05` encoded) or hex (`aced0005`)
+# form + ysoserial gadget classes (`InvokerTransformer`, `TemplatesImpl`,
+# `JdbcRowSetImpl`, `BadAttributeValueExpException`, `BeanComparator`); PHP
+# `serialize()` typed-object header (`O:<len>:"<class>":<n>:{`) + `phar://`
+# wrapper; Python pickle `GLOBAL`-opcode reductions to system/exec
+# (`cos\nsystem`, `c__builtin__\neval`, `csubprocess\n…`); and .NET
+# `BinaryFormatter`/`LosFormatter` base64 header (`AAEAAAD/////`) + gadget markers
+# (`ObjectDataProvider`, `TypeConfuseDelegate`, `ActivitySurrogateSelector`) — on
+# the SAME normalised view text as the other structural detectors, INCLUDING the
+# base64/hex DECODED views the preprocessor already produces (serialized payloads
+# are routinely base64-wrapped: `rO0AB…` and `AAEAAAD/////` hit the raw view
+# directly, a wrapped pickle hits its decoded view). Every rule above is a single
+# bounded-regex scan over a backtracking-free automaton (linear time regardless
+# of input), so no recursion, no catastrophic backtracking (ReDoS) and no
+# parse-time stack-overflow surface.
+#
+# ONE EXCEPTION, and it is deliberate: the Python-pickle rules
+# `deser.py_pickle_reduce_exec` (92) and `deser.py_pickle_dangerous_global` (85)
+# come from an OPCODE WALKER, not a regex. They exist because the regex above
+# matches the TEXT `GLOBAL` opcode `c<module>\n<callable>`, which `save_global`
+# stops emitting at protocol 4 — and protocol 4 has been `pickle.DEFAULT_PROTOCOL`
+# since Python 3.8. From protocol 4 the module and callable are two
+# length-prefixed strings joined by the one-byte `STACK_GLOBAL` (`\x93`), wrapped
+# in non-UTF-8 framing that reaches any text view as `U+FFFD`, so no regex can
+# see them adjacent. The walker reads the byte stream and NOTHING ELSE: it
+# constructs no object, imports no module, instantiates no class, and does not
+# recurse (a pickle stream is flat; a pickle nested in another's `BINBYTES`
+# payload is skipped as opaque bytes rather than re-entered). A module/callable
+# pair is compared byte-wise against a CLOSED table of execution primitives
+# (`os`/`posix`/`nt` process+filesystem calls, `subprocess`, `builtins.eval|exec|
+# compile|open`, `pty.spawn`, `ctypes`, …) and a hit reports the TABLE's strings,
+# never the payload's. Every argument length is validated against the remaining
+# buffer before the read; input is capped at 4 KiB and metered on
+# `budget.max_ast_input_bytes_total`, so exhaustion marks `degraded` like any
+# other parse. Everything ordinary serialized data is built from —
+# `collections.OrderedDict`, `copy_reg._reconstructor`, `_codecs.encode`,
+# `datetime`, `Decimal`, `set`/`frozenset` — is outside the table and produces
+# nothing. HONEST BOUNDARY (RASP ceiling): a
+# reverse proxy sees only the payload and can never confirm the backend actually
+# DESERIALIZES it — a magic, gadget name or pickle opcode could sit inertly in a
+# log line or a base64 attachment; these rules judge whether a payload PRESENTS a
+# known unsafe-deserialization format / gadget signature, not whether it was
+# deserialized. FP honesty: a bare base64 blob, a lone class-name substring and a
+# PHP array header `a:\d+:{` recur in legitimate traffic, so DEFAULT-ON ships
+# serialization magic + known exploit gadget/opcode at 85-95, plus the generic PHP
+# object header `O:<len>:"<class>":` at 60 since v0.2.187 (priced at zero benign
+# contact, and under block_threshold, so an app that really does serialize objects
+# into a cookie gets logged rather than broken); the remaining generic markers (PHP
+# array header, bare `__reduce__`, bare .NET formatter type names, generic
+# `org.apache.commons.collections` package) are DEFAULT-OFF. Single detector → weight 1.0.
+# Shadow (log_only): a default-on hit is recorded/logged, never blocked.
+# hard_veto_allowlist empty until holdout.
+[content_security.attacks.deserialization]
+enabled = true
+log_threshold = 40
+block_threshold = 80
+hard_veto_allowlist = []              # empty until holdout-calibrated (no single-hit Block authorised)
+[content_security.attacks.deserialization.weights]
+deser_struct = 1.0                    # structural unsafe-deserialization detector (T2-F)

@@ -9,6 +9,9 @@ lerna-debug.log*
 
 node_modules
 dist
+!services/prx-waf/web/admin-ui/dist/
+services/prx-waf/web/admin-ui/dist/*
+!services/prx-waf/web/admin-ui/dist/.gitkeep
 dist-ssr
 .output
 .vinxi

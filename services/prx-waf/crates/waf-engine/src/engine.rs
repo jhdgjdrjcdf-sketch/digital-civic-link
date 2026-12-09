@@ -1,0 +1,1398 @@
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use arc_swap::{ArcSwap, ArcSwapOption};
+use parking_lot::RwLock as ParkingRwLock;
+use tracing::{debug, info, warn};
+use uuid::Uuid;
+
+use waf_common::metrics;
+use waf_common::{AuditLogConfig, DetectionResult, OwaspConfig, RequestCtx, WafAction, WafDecision};
+use waf_storage::{
+    Database,
+    models::{AttackLog, CreateSecurityEvent, CreateSemanticObservation},
+};
+
+use crate::audit_log::{AuditLogSink, spawn_worker_if_runtime as spawn_audit_worker_if_runtime};
+use crate::block_page::render_block_page;
+use crate::checker::{RuleStore, check_ip_blacklist, check_ip_whitelist, check_url_blacklist, check_url_whitelist};
+use crate::checks::{
+    AntiHotlinkCheck, BotAction, BotCheck, CcCheck, Check, ContentInspectionState, ContentSecuritySubsystem,
+    ContentVerdict, GeoCheck, InspectionScope, OWASPCheck, OverrideLoadReport, RuleOverrideSpec, RuleState,
+    RuntimeContentSecurityConfig, ScannerCheck, SemanticAction, SensitiveCheck, UserBotPattern,
+};
+use crate::community::{CommunityChecker, CommunityReporter, RequestInfo};
+use crate::crowdsec::{AppSecClient, AppSecResult, CrowdSecChecker, FallbackAction, appsec_to_detection};
+use crate::detection_sink::{
+    ATTACK_LOG_CHANNEL_CAPACITY, DetectionLogSink, SECURITY_EVENT_CHANNEL_CAPACITY,
+    spawn_worker_if_runtime as spawn_detection_worker_if_runtime,
+};
+use crate::geoip::GeoIpService;
+use crate::rules::cluster_sync::{SyncedRuleStore, SyncedSemanticConfig};
+use crate::rules::engine::{CustomRuleMatch, CustomRulesEngine, RuleAction, from_db_rule};
+use crate::rules::registry::RuleRegistry;
+use crate::semantic_sink::{
+    EVENT_CHANNEL_CAPACITY, OBSERVATION_CHANNEL_CAPACITY, SemanticObservationSink, spawn_worker_if_runtime,
+};
+
+/// The only `bot_patterns.pattern_type` the bot checker inspects. The 0007
+/// schema also reserves `ip` and `behavior`; IP-based blocking is the IP rule
+/// lists' job and behavioural detection is CC's, so neither belongs here.
+const BOT_PATTERN_TYPE_UA: &str = "ua";
+
+/// WAF engine configuration
+#[derive(Debug, Clone, Default)]
+pub struct WafEngineConfig {
+    /// Whether to log allowed requests that matched whitelist rules
+    pub log_whitelist_hits: bool,
+    /// Compiled Lane 2 semantic content-security config. Default = lane off
+    /// (zero-config never activates the semantic lane).
+    pub content_security: RuntimeContentSecurityConfig,
+    /// OWASP CRS anomaly-scoring model. Default = the upstream CRS v4.25.0
+    /// numbers (critical 5 / error 4 / warning 3 / notice 2, inbound threshold
+    /// 5), so a zero-config install decides the way stock CRS decides.
+    pub owasp: OwaspConfig,
+    /// Per-request rule-hit audit log. Default = disabled: no file is opened,
+    /// no writer task is started and the request path is byte-for-byte the one
+    /// that existed before the log did.
+    pub audit_log: AuditLogConfig,
+}
+
+/// Main WAF engine — runs all detection phases.
+///
+/// Phase 1-4  : IP / URL whitelist + blacklist (fast-path)
+/// Phase 16   : `CrowdSec` bouncer (cache lookup — runs early for efficiency)
+/// Phase 5-11 : Attack detection (CC, scanner, bot, `SQLi`, XSS, RCE, traversal)
+/// Phase 16b  : `CrowdSec` `AppSec` (async HTTP check — runs after local detectors)
+/// Phase 12   : Custom rules engine (Rhai scripting)
+/// Phase 13   : OWASP CRS subset
+/// Phase 14   : Sensitive data detection
+/// Phase 15   : Anti-hotlinking
+pub struct WafEngine {
+    pub store: Arc<RuleStore>,
+    pub custom_rules: Arc<CustomRulesEngine>,
+    pub sensitive: Arc<SensitiveCheck>,
+    pub hotlink: Arc<AntiHotlinkCheck>,
+    db: Arc<Database>,
+    #[allow(dead_code)]
+    config: WafEngineConfig,
+    /// CC / rate-limit checker.
+    ///
+    /// Kept as a dedicated field (not inside a checker vector) so it is invoked
+    /// **exactly once per request** — in the header phase ([`inspect`]) only —
+    /// preventing the double-counting that would otherwise occur when a request
+    /// with a body is inspected again in [`inspect_body`].
+    cc_check: CcCheck,
+    /// Bot checker handle, held **in addition to** the copy inside
+    /// `header_checkers`.
+    ///
+    /// [`BotCheck`] is a cloneable handle over one shared `ArcSwapOption`, so
+    /// this is the same pattern storage the request path reads — not a second
+    /// copy. It is kept here because the checker vector is `Box<dyn Check>` and
+    /// a reload needs the concrete type to publish a new snapshot.
+    bot_check: BotCheck,
+    /// Header-phase-only detectors (scanner / bot). Not re-run for body content.
+    header_checkers: Vec<Box<dyn Check>>,
+    /// Content-security subsystem — owns the content-type detectors
+    /// (`SQLi` / XSS / RCE / traversal) as Lane 1 `legacy_veto`. Replaces the
+    /// former `content_checkers` vector; invoked once per content phase (header
+    /// and body) via [`ContentSecuritySubsystem::evaluate`], preserving the
+    /// original same-order first-match-wins short-circuit and side effects.
+    /// Swappable because a cluster worker learns its Lane 2 posture from the
+    /// Main rather than from its own TOML — see [`Self::refresh_synced_rules`].
+    /// On a standalone node this is written once at construction and read for
+    /// the life of the process, so the load is an uncontended atomic pointer
+    /// read on a path that already does several.
+    content_security: ArcSwap<ContentSecuritySubsystem>,
+    /// The exact JSON payload behind the currently-live `content_security`, when
+    /// it came from the cluster. `None` means the live config is the one this
+    /// node compiled from its own config file.
+    ///
+    /// This is what makes the rebuild in [`Self::refresh_synced_rules`]
+    /// conditional. It has to be: that function runs on every sync tick, and the
+    /// subsystem it would otherwise rebuild anchors the restart shadow latch and
+    /// the circuit breaker, both measured in minutes.
+    semantic_payload: ArcSwapOption<String>,
+    owasp: Arc<OWASPCheck>,
+    /// GeoIP-based access control check (Phase 17).
+    geo_check: Arc<GeoCheck>,
+    // ── Phase 6: `CrowdSec` ───────────────────────────────────────────────────
+    /// Bouncer checker (set once after engine construction via `set_crowdsec`)
+    crowdsec_checker: OnceLock<Arc<CrowdSecChecker>>,
+    /// `AppSec` client (set once after engine construction via `set_crowdsec`)
+    appsec_client: OnceLock<Arc<AppSecClient>>,
+    // ── Community ──────────────────────────────────────────────────────────
+    /// Community blocklist checker (set once after engine construction via `set_community`)
+    community_checker: OnceLock<Arc<CommunityChecker>>,
+    /// Community signal reporter for pushing detections (set once via `set_community_reporter`)
+    community_reporter: OnceLock<Arc<CommunityReporter>>,
+    // ── `GeoIP` ────────────────────────────────────────────────────────────────
+    /// `GeoIP` lookup service (set once after engine construction via `set_geoip`)
+    geoip: OnceLock<Arc<GeoIpService>>,
+    // ── Cluster data-plane sync ─────────────────────────────────────────────────
+    /// Shared cluster rule registry (`NodeState.rule_registry`). Attached once
+    /// via [`Self::attach_synced_registry`] when this node is part of a cluster.
+    /// Its presence is what makes [`crate::RuleReloader::on_rules_updated`] consume
+    /// synced rules instead of reloading from the local database (worker path).
+    synced_registry: OnceLock<Arc<ParkingRwLock<RuleRegistry>>>,
+    /// Request-path snapshot rebuilt from the synced registry on every sync.
+    ///
+    /// Kept **separate** from the database-backed stores so a DB reload never
+    /// prunes synced rules and vice-versa. `None` until the first sync arrives;
+    /// on a standalone (non-cluster) node it stays `None`, so the request path is
+    /// byte-for-byte unchanged.
+    synced: ArcSwapOption<SyncedRuleStore>,
+    /// Bounded, back-pressured sink for Lane 2 semantic observations (codex A-1).
+    /// The hot path only `try_send`s here; a single background worker (started in
+    /// [`Self::new`] when a runtime is present) drains a bounded batch, then
+    /// inserts the rows one-by-one (a drain-batch, **not** a single multi-row SQL
+    /// statement — see [`crate::semantic_sink`]). When the lane is off this is
+    /// never fed, so it stays idle.
+    semantic_sink: Arc<SemanticObservationSink>,
+    /// Bounded, back-pressured sink for the two tables an enforced detection
+    /// writes: `attack_logs` and `security_events`.
+    ///
+    /// This used to be a `tokio::spawn` per detection, which is bounded by
+    /// nothing at all — the hot path spawned as fast as the proxy could block
+    /// requests and the pool drained at whatever `storage.max_connections`
+    /// allowed. `tests/perf/results/soak/` records what that costs: half a
+    /// million rows in flight and 10.4 GiB/min of RSS growth under a flood one
+    /// unauthenticated client can generate. The queue is now bounded, its depth
+    /// is on `prxwaf_queue_depth`, and what it has to give up is counted on
+    /// `prxwaf_budget_events_total{subsystem="queue"}`.
+    detection_sink: Arc<DetectionLogSink>,
+    /// Rule-hit audit log, or `None` when `audit_log.enabled = false` (the
+    /// default). Held here as well as inside the OWASP check because the marker
+    /// line has to be written once per *request*, not once per rule match.
+    audit_log: Option<Arc<AuditLogSink>>,
+}
+
+/// Count one detection against the phase that produced it.
+///
+/// # Why this is a free function called from three places
+///
+/// There is no single choke point, and assuming there was one is how the first
+/// attempt at this shipped a permanently-zero counter. The engine has **two**
+/// logging sinks covering disjoint sets of phases —
+/// [`WafEngine::log_attack`] for the IP and URL blocklists (including their
+/// cluster-synced twins) and [`WafEngine::log_security_event`] for everything
+/// that reaches the content pipeline — plus
+/// [`WafEngine::record_semantic_log`], which deliberately bypasses both so the
+/// shadow lane cannot change legacy logging behaviour. No request path reaches
+/// more than one of them, so calling this from each counts every detection
+/// exactly once.
+///
+/// `WafAction::Allow` is not counted: a whitelist hit short-circuits the
+/// pipeline but detects nothing, and counting it would make the block-rate
+/// ratio meaningless.
+///
+/// The rule id is deliberately not a label. 291 CRS rules times host times
+/// action is the cardinality explosion the metric store exists to prevent;
+/// per-rule attribution lives in `security_events` and the audit log, which are
+/// queryable and bounded by retention.
+fn record_detection_metric(decision: &WafDecision, result: &DetectionResult) {
+    let action = match &decision.action {
+        WafAction::Allow => return,
+        WafAction::Block { .. } => metrics::VerdictAction::Block,
+        WafAction::LogOnly => metrics::VerdictAction::LogOnly,
+        WafAction::Redirect { .. } => metrics::VerdictAction::Redirect,
+    };
+    metrics::record_detection(result.phase, action);
+}
+
+impl WafEngine {
+    pub fn new(db: Arc<Database>, config: WafEngineConfig) -> Self {
+        let store = Arc::new(RuleStore::new(Arc::clone(&db)));
+        let custom_rules = Arc::new(CustomRulesEngine::new());
+        let sensitive = Arc::new(SensitiveCheck::new());
+        let hotlink = Arc::new(AntiHotlinkCheck::new());
+
+        // Audit log: only built when enabled, so the default configuration
+        // allocates no channel and starts no task.
+        let audit_log = config.audit_log.enabled.then(|| {
+            let sink = Arc::new(AuditLogSink::new(&config.audit_log));
+            let _ = spawn_audit_worker_if_runtime(&sink);
+            sink
+        });
+
+        let owasp = Arc::new(
+            OWASPCheck::new()
+                .with_config(&config.owasp)
+                .with_audit_log(audit_log.clone()),
+        );
+        let geo_check = Arc::new(GeoCheck::new());
+
+        // CC is a dedicated field (single counting point — see field docs).
+        let cc_check = CcCheck::new();
+
+        // Header-phase-only detectors. The bot checker goes in twice by handle
+        // (see the `bot_check` field docs) so `reload_rules` can republish the
+        // operator pattern set that the vector's copy is reading.
+        let bot_check = BotCheck::new();
+        let header_checkers: Vec<Box<dyn Check>> = vec![Box::new(ScannerCheck::new()), Box::new(bot_check.clone())];
+
+        // Content-type detectors — owned by the content-security subsystem,
+        // re-used by both the header and body phases (same frozen order). The
+        // Lane 2 semantic config is compiled at startup and threaded in here
+        // (default = lane off).
+        let content_security = ContentSecuritySubsystem::with_config(config.content_security.clone());
+
+        // Bounded observation sink (codex A-1). Start its single drain worker on
+        // the current runtime; when constructed outside a runtime (never on the
+        // async server path) no worker starts and observations are dropped+counted
+        // rather than panicking.
+        let semantic_sink = Arc::new(SemanticObservationSink::new(
+            OBSERVATION_CHANNEL_CAPACITY,
+            EVENT_CHANNEL_CAPACITY,
+        ));
+        let _ = spawn_worker_if_runtime(&semantic_sink, Arc::clone(&db));
+
+        // The detection write path. Unlike the semantic sink this one is fed by
+        // every posture that blocks anything, so it is always built and its
+        // worker always started.
+        let detection_sink = Arc::new(DetectionLogSink::new(
+            ATTACK_LOG_CHANNEL_CAPACITY,
+            SECURITY_EVENT_CHANNEL_CAPACITY,
+        ));
+        let _ = spawn_detection_worker_if_runtime(&detection_sink, Arc::clone(&db));
+
+        Self {
+            store,
+            custom_rules,
+            sensitive,
+            hotlink,
+            db,
+            config,
+            cc_check,
+            bot_check,
+            header_checkers,
+            content_security: ArcSwap::from_pointee(content_security),
+            semantic_payload: ArcSwapOption::empty(),
+            owasp,
+            geo_check,
+            crowdsec_checker: OnceLock::new(),
+            appsec_client: OnceLock::new(),
+            community_checker: OnceLock::new(),
+            community_reporter: OnceLock::new(),
+            geoip: OnceLock::new(),
+            synced_registry: OnceLock::new(),
+            synced: ArcSwapOption::empty(),
+            semantic_sink,
+            detection_sink,
+            audit_log,
+        }
+    }
+
+    /// Plug `CrowdSec` components into the engine (called once after init).
+    pub fn set_crowdsec(&self, checker: Arc<CrowdSecChecker>, appsec: Option<Arc<AppSecClient>>) {
+        let _ = self.crowdsec_checker.set(checker);
+        if let Some(ac) = appsec {
+            let _ = self.appsec_client.set(ac);
+        }
+    }
+
+    /// Plug the community checker into the engine (called once after init).
+    pub fn set_community(&self, checker: Arc<CommunityChecker>) {
+        let _ = self.community_checker.set(checker);
+    }
+
+    /// Plug the community signal reporter into the engine (called once after init).
+    ///
+    /// When set, every WAF detection (block or `log_only`) is pushed to the
+    /// community reporter buffer for eventual batch upload.
+    pub fn set_community_reporter(&self, reporter: Arc<CommunityReporter>) {
+        let _ = self.community_reporter.set(reporter);
+    }
+
+    /// Plug the `GeoIP` lookup service into the engine (called once after init).
+    ///
+    /// After this call every request will have its `ctx.geo` populated before
+    /// the checker pipeline runs, enabling `GeoIP`-based rules.
+    pub fn set_geoip(&self, service: Arc<GeoIpService>) {
+        let _ = self.geoip.set(service);
+    }
+
+    /// Return a reference to the `GeoCheck` so callers can load rules.
+    pub const fn geo_check(&self) -> &Arc<GeoCheck> {
+        &self.geo_check
+    }
+
+    /// The CRS check, so the gateway can register it as a response-phase
+    /// detector.
+    ///
+    /// The **same** instance the request phase uses, deliberately: it carries
+    /// the compiled rule set, the configured scoring model and the audit-log
+    /// sink, and a second load would give the response phase a private copy of
+    /// all three.
+    pub const fn owasp_check(&self) -> &Arc<OWASPCheck> {
+        &self.owasp
+    }
+
+    /// Reload all rules from the database
+    pub async fn reload_rules(&self) -> anyhow::Result<()> {
+        // Reload IP/URL rules
+        self.store.reload_all().await?;
+
+        // Reload custom rules
+        let custom_rules = self.db.list_custom_rules(None).await?;
+        {
+            let mut by_host: std::collections::HashMap<String, Vec<_>> = std::collections::HashMap::new();
+            for row in &custom_rules {
+                match from_db_rule(row) {
+                    Ok(rule) => {
+                        by_host.entry(row.host_code.clone()).or_default().push(rule);
+                    }
+                    Err(e) => warn!("Failed to parse custom rule {}: {}", row.id, e),
+                }
+            }
+            for (host_code, rules) in by_host {
+                self.custom_rules.load_host(&host_code, rules);
+            }
+        }
+
+        // Reload sensitive patterns
+        let patterns = self.db.list_sensitive_patterns(None).await?;
+        {
+            let mut by_host: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+            for row in &patterns {
+                if row.check_request {
+                    by_host
+                        .entry(row.host_code.clone())
+                        .or_default()
+                        .push(row.pattern.clone());
+                }
+            }
+            for (host_code, pats) in by_host {
+                self.sensitive.load_host(&host_code, &pats);
+            }
+        }
+
+        // Reload hotlink configs
+        let hotlink_configs = self.db.list_hotlink_configs().await?;
+        for row in &hotlink_configs {
+            let domains: Vec<String> = row
+                .allowed_domains
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let config = crate::checks::anti_hotlink::HotlinkConfig {
+                enabled: row.enabled,
+                allow_empty_referer: row.allow_empty_referer,
+                allowed_domains: domains,
+                redirect_url: row.redirect_url.clone(),
+            };
+            self.hotlink.set_config(&row.host_code, config);
+        }
+
+        // Reload operator bot patterns
+        self.reload_bot_patterns().await?;
+
+        // Reload the per-CRS-rule override layer
+        self.reload_rule_overrides().await?;
+
+        Ok(())
+    }
+
+    /// Rebuild the OWASP per-rule override layer from `rule_overrides` and
+    /// publish it to the request path.
+    ///
+    /// Split out of [`Self::reload_rules`] for the same reason
+    /// [`Self::reload_bot_patterns`] is: toggling one rule must not cost a full
+    /// reload of every IP list, custom rule and sensitive pattern. Nothing is
+    /// recompiled here — the CRS rules stay exactly as they were loaded at
+    /// startup; only the table saying how each of them is treated is replaced.
+    ///
+    /// A row the engine cannot act on is dropped **loudly**: an unreadable
+    /// `action_override`, a self-contradictory row, or a host-scoped row whose
+    /// host has gone. The last one matters most — treating a row with an
+    /// unresolvable host as global would silently widen a single-host exemption
+    /// into a fleet-wide one.
+    pub async fn reload_rule_overrides(&self) -> anyhow::Result<OverrideLoadReport> {
+        let rows = self.db.list_rule_overrides().await?;
+        let total = rows.len();
+        let mut specs = Vec::with_capacity(total);
+        for row in rows {
+            if row.host_id.is_some() && row.host_code.is_none() {
+                warn!(
+                    "ignoring rule override {} for {}: it is scoped to a host that no longer exists",
+                    row.id, row.rule_id
+                );
+                continue;
+            }
+            match RuleState::from_row(row.enabled, row.action_override.as_deref()) {
+                Ok(state) => specs.push(RuleOverrideSpec {
+                    rule_id: row.rule_id,
+                    host_code: row.host_code,
+                    state,
+                }),
+                Err(e) => warn!("ignoring rule override {} for {}: {e}", row.id, row.rule_id),
+            }
+        }
+
+        let report = self.owasp.load_overrides(&specs);
+        debug!(
+            "OWASP rule overrides reloaded: {} applied, {} unknown rule id(s), {} rows read",
+            report.applied,
+            report.unknown_rule_ids.len(),
+            total
+        );
+        Ok(report)
+    }
+
+    /// Rebuild the operator bot-pattern layer from the database and publish it
+    /// to the request path.
+    ///
+    /// Split out of [`Self::reload_rules`] so a bot-pattern mutation costs one
+    /// small query instead of a full rule reload (IP/URL lists, every custom
+    /// rule, every sensitive pattern, every hotlink config). Rows that are
+    /// disabled, that name a `pattern_type` the bot checker does not inspect, or
+    /// whose `action` the request path cannot carry out are dropped here with a
+    /// warning — the API refuses to create them, so reaching this branch means
+    /// the row was written straight into the database.
+    pub async fn reload_bot_patterns(&self) -> anyhow::Result<()> {
+        let rows = self.db.list_bot_patterns(true).await?;
+        let total = rows.len();
+        let patterns: Vec<UserBotPattern> = rows
+            .into_iter()
+            .filter_map(|row| {
+                if row.pattern_type != BOT_PATTERN_TYPE_UA {
+                    warn!(
+                        "ignoring bot pattern {} ({:?}): pattern_type {:?} is not inspected by the bot checker",
+                        row.id, row.name, row.pattern_type
+                    );
+                    return None;
+                }
+                let Some(action) = BotAction::parse(&row.action) else {
+                    warn!(
+                        "ignoring bot pattern {} ({:?}): action {:?} is not one the request path can carry out",
+                        row.id, row.name, row.action
+                    );
+                    return None;
+                };
+                Some(UserBotPattern {
+                    id: row.id,
+                    name: row.name,
+                    pattern: row.pattern,
+                    action,
+                })
+            })
+            .collect();
+
+        let report = self.bot_check.load_user_patterns(patterns);
+        debug!(
+            "Bot patterns reloaded: {} active, {} unusable, {} rows read",
+            report.loaded, report.rejected, total
+        );
+        Ok(())
+    }
+
+    /// The bot checker the request path is running, so the admin API can list
+    /// and test against the live pattern set rather than a second copy.
+    pub const fn bot_check(&self) -> &BotCheck {
+        &self.bot_check
+    }
+
+    // ── Cluster data-plane sync (worker consume side) ───────────────────────────
+
+    /// Attach the shared cluster rule registry (`NodeState.rule_registry`).
+    ///
+    /// Called by the cluster↔engine wiring in `main.rs` when this node joins a
+    /// cluster. Once attached, [`crate::RuleReloader::on_rules_updated`] rebuilds
+    /// the request-path [`SyncedRuleStore`] from this registry instead of
+    /// reloading from the local database — the DB-less worker path. Idempotent:
+    /// a second call is ignored.
+    pub fn attach_synced_registry(&self, registry: Arc<ParkingRwLock<RuleRegistry>>) {
+        if self.synced_registry.set(registry).is_err() {
+            warn!("synced registry already attached; ignoring duplicate attach");
+        }
+    }
+
+    /// Returns `true` when a cluster synced registry has been attached.
+    pub fn has_synced_registry(&self) -> bool {
+        self.synced_registry.get().is_some()
+    }
+
+    /// Rebuild the request-path [`SyncedRuleStore`] from the attached registry
+    /// and atomically publish it. No-op when no registry is attached.
+    ///
+    /// The rebuild happens off the request path; readers see either the previous
+    /// snapshot or the new one, never a partially-populated store.
+    pub fn refresh_synced_rules(&self) {
+        let Some(registry) = self.synced_registry.get() else {
+            return;
+        };
+        let store = {
+            let guard = registry.read();
+            SyncedRuleStore::from_registry(&guard)
+        };
+        self.apply_synced_semantic_config(store.semantic.as_ref());
+        self.synced.store(Some(Arc::new(store)));
+    }
+
+    /// Adopt a cluster-synced Lane 2 config, if the Main sent one and it differs
+    /// from what is already live.
+    ///
+    /// Unlike the rule buckets around it, the semantic config cannot simply be
+    /// republished on every sync tick. Rebuilding the subsystem re-anchors the
+    /// restart shadow latch and the circuit breaker — state measured in minutes,
+    /// against a sync loop that runs every five seconds — so an unconditional
+    /// rebuild would leave the lane permanently warming up and never enforcing,
+    /// while every log line claimed otherwise. Hence the payload comparison, and
+    /// hence [`ContentSecuritySubsystem::reconfigured`] rather than a fresh
+    /// build even when the config really did change.
+    ///
+    /// `None` means the Main published no Lane 2 config: this node keeps the
+    /// posture it compiled from its own config file. That is deliberately *not*
+    /// the same as being sent a disabled lane, because a Main built before this
+    /// feature existed sends nothing, and reading that as "turn Lane 2 off"
+    /// would silently disable semantic detection across a mixed-version cluster.
+    fn apply_synced_semantic_config(&self, incoming: Option<&SyncedSemanticConfig>) {
+        let Some(incoming) = incoming else {
+            return;
+        };
+        if self
+            .semantic_payload
+            .load()
+            .as_deref()
+            .is_some_and(|live| live.as_str() == incoming.payload)
+        {
+            return;
+        }
+        let next = self.content_security.load().reconfigured(incoming.compiled.clone());
+        info!(
+            enabled = next.config().enabled,
+            rollout_bps = next.config().rollout_bps,
+            "adopting cluster-synced Lane 2 semantic config"
+        );
+        self.content_security.store(Arc::new(next));
+        self.semantic_payload.store(Some(Arc::new(incoming.payload.clone())));
+    }
+
+    /// The Lane 2 config the request path is currently running, and whether it
+    /// came from the cluster. Exists so a test — and `cluster/status` — can read
+    /// the *live* posture rather than the one this node started with.
+    #[must_use]
+    pub fn live_semantic_config(&self) -> (RuntimeContentSecurityConfig, bool) {
+        (
+            self.content_security.load().config().clone(),
+            self.semantic_payload.load().is_some(),
+        )
+    }
+
+    /// Clear the request-path [`SyncedRuleStore`] (Worker→Main promotion).
+    ///
+    /// When a worker is elected Main it becomes the DB-authoritative source of
+    /// rules, so the rules it previously consumed from the *old* Main must stop
+    /// matching — otherwise the same rules are evaluated twice (once from the DB
+    /// stores, once from the leftover synced store). Atomically publishes `None`
+    /// so the request path falls back to the DB-backed stores on the next
+    /// request.
+    ///
+    /// Idempotent and safe on a standalone node: storing `None` when the store is
+    /// already `None` (never synced) is a no-op. The DB-backed stores are
+    /// bucket-isolated and untouched. The attached registry itself is left in
+    /// place; the worker pull loop stops once this node is Main, so the store is
+    /// not re-populated.
+    pub fn clear_synced_rules(&self) {
+        self.synced.store(None);
+    }
+
+    /// Current synced-rule snapshot, if any. Cheap (an `Arc` clone) so it is safe
+    /// to call once per request phase.
+    fn synced_snapshot(&self) -> Option<Arc<SyncedRuleStore>> {
+        self.synced.load_full()
+    }
+
+    /// Build a block (or log-only) decision from a detection result and record
+    /// it to the security-event log (and optionally the community reporter).
+    ///
+    /// Centralises the previously-duplicated `render_block_page` / `log_only`
+    /// branching that every detector phase used.
+    fn record_block(&self, ctx: &RequestCtx, result: DetectionResult, report_community: bool) -> WafDecision {
+        self.record_block_status(ctx, result, 403, None, report_community)
+    }
+
+    /// Like [`record_block`] but with a caller-supplied status code and optional
+    /// override body (used by custom rules that set `action_status` /
+    /// `action_msg`, M-7).
+    fn record_block_status(
+        &self,
+        ctx: &RequestCtx,
+        result: DetectionResult,
+        status: u16,
+        body_override: Option<String>,
+        report_community: bool,
+    ) -> WafDecision {
+        let decision = if ctx.host_config.log_only_mode {
+            WafDecision {
+                action: WafAction::LogOnly,
+                result: Some(result),
+            }
+        } else {
+            let body = body_override.unwrap_or_else(|| render_block_page(ctx, &result.rule_name));
+            WafDecision::block(status, Some(body), result)
+        };
+        self.log_security_event(ctx, &decision);
+        if report_community {
+            self.report_community_signal(ctx, &decision);
+        }
+        decision
+    }
+
+    /// Content-type detection sub-pipeline shared by the header and body phases.
+    ///
+    /// Runs `SQLi` / XSS / RCE / traversal, `CrowdSec` `AppSec`, custom rules,
+    /// OWASP CRS and sensitive-data detection.  It deliberately does **not** run
+    /// CC / IP / URL / geo / bouncer / community — those are header-phase-only
+    /// and must be evaluated exactly once per request (see [`inspect`]).
+    async fn inspect_content(
+        &self,
+        ctx: &RequestCtx,
+        scope: InspectionScope,
+        state: &mut ContentInspectionState,
+    ) -> Option<WafDecision> {
+        // ── Phase 5-9: SQLi / XSS / RCE / traversal (Lane 1 legacy_veto) ──────
+        // Single zero-side-effect subsystem call. `LegacyVeto` maps onto the
+        // unchanged `record_block` path (host `log_only_mode` still decides
+        // Block vs LogOnly, security-event log + community report preserved) and
+        // short-circuits exactly as before. `Semantic` is the Lane 2 additive
+        // result: [`dispatch_semantic`] persists the observation, resolves the
+        // enforce path and, ONLY when it returns a real Block (enforce +
+        // guardrails + A2), short-circuits here. In the shipped `log_only`
+        // posture it always returns `None`, so control falls through to the
+        // unchanged suffix — byte-for-byte the pre-E0 behaviour. `None` falls
+        // through unchanged.
+        match self.content_security.load().evaluate_scoped(ctx, scope, state) {
+            ContentVerdict::LegacyVeto { result } => {
+                return Some(self.record_block(ctx, result, true));
+            }
+            ContentVerdict::Semantic(verdict) => {
+                if let Some(decision) = self.dispatch_semantic(ctx, scope, verdict) {
+                    return Some(decision);
+                }
+            }
+            ContentVerdict::None => {}
+        }
+
+        // ── Phase 16b: CrowdSec AppSec — async per-request check ──────────────
+        if let Some(appsec) = self.appsec_client.get() {
+            match appsec.check_request(ctx).await {
+                AppSecResult::Block { message } => {
+                    let result = appsec_to_detection(message);
+                    return Some(self.record_block(ctx, result, true));
+                }
+                AppSecResult::Allow => {}
+                // H-4: apply the configured failure_action instead of always
+                // failing open.
+                AppSecResult::Unavailable => {
+                    // The 500 ms AppSec deadline is awaited inline on every
+                    // request, so a wedged engine adds that to all traffic and
+                    // then — on the default `allow` posture — lets it through
+                    // unexamined. That is the most expensive fail-open on the
+                    // request path and it had no signal at all.
+                    metrics::record_budget_event(metrics::BudgetEvent::AppSecUnavailable);
+                    match appsec.failure_action() {
+                        FallbackAction::Block => {
+                            let result = crate::crowdsec::appsec::appsec_unavailable_detection();
+                            return Some(self.record_block(ctx, result, false));
+                        }
+                        FallbackAction::Log => {
+                            // Record the outage but let the request continue.
+                            let result = crate::crowdsec::appsec::appsec_unavailable_detection();
+                            let decision = WafDecision {
+                                action: WafAction::LogOnly,
+                                result: Some(result),
+                            };
+                            self.log_security_event(ctx, &decision);
+                        }
+                        FallbackAction::Allow => {}
+                    }
+                }
+            }
+        }
+
+        // Cluster-synced rules live in a separate, DB-isolated store. Snapshot
+        // it once for this phase; `None` on a standalone node (zero overhead).
+        let synced = self.synced_snapshot();
+
+        // ── Phase 12: Custom rules engine (dispatch on the rule action, M-7) ──
+        // Database-backed custom rules first, then cluster-synced ones. Both go
+        // through the same dispatch so a synced rule behaves identically.
+        if let Some(m) = self.custom_rules.check(ctx)
+            && let Some(decision) = self.dispatch_custom_match(ctx, m)
+        {
+            return Some(decision);
+        }
+        if let Some(synced) = &synced
+            && let Some(m) = synced.custom_rules.check(ctx)
+            && let Some(decision) = self.dispatch_custom_match(ctx, m)
+        {
+            return Some(decision);
+        }
+
+        // ── Phase 13: OWASP CRS ────────────────────────────────────────────────
+        // Timed separately from Lane 1 and Lane 2 because the three chains share
+        // no work and their cost ordering inverts with body size — CRS is the
+        // cheapest layer on a 64 KiB upload (its body processors stop at 64 KiB)
+        // and the most expensive on a 1 MiB body (its raw-body scan does not).
+        // An operator deciding which layer to turn off needs the individual
+        // number, and `tests/perf/RESULTS.md` can only be re-measured offline.
+        let crs_started = metrics::enabled().then(Instant::now);
+        let crs_result = self.owasp.check(ctx);
+        if let Some(started) = crs_started {
+            metrics::record_lane_duration(metrics::Lane::Crs, started.elapsed());
+        }
+        if let Some(result) = crs_result {
+            return Some(self.record_block(ctx, result, true));
+        }
+
+        // ── Phase 14: Sensitive data ───────────────────────────────────────────
+        if let Some(result) = self.sensitive.check(ctx) {
+            return Some(self.record_block(ctx, result, true));
+        }
+        if let Some(synced) = &synced
+            && let Some(result) = synced.sensitive.check(ctx)
+        {
+            return Some(self.record_block(ctx, result, true));
+        }
+
+        None
+    }
+
+    /// Dispatch a Lane 2 semantic verdict (plan §3.1 / §13.4, E0 enforce wiring).
+    ///
+    /// Always persists the de-identified observation first (shadow telemetry,
+    /// unchanged), then resolves the **effective** action through the block-capable
+    /// [`crate::checks::ContentSecuritySubsystem::resolve_enforced_action`]:
+    ///
+    /// * `Block` (only reachable under `enforce` past all four shadow guardrails +
+    ///   the A2 blind guard) → [`record_block`] with `report_community = false`
+    ///   (unproven semantic signals never seed the shared blocklist) and returns
+    ///   `Some(decision)` so `inspect_content` short-circuits;
+    /// * `Log` → records a shadow `LogOnly` security event and returns `None`;
+    /// * `None` → nothing, returns `None`.
+    ///
+    /// The resolver is fed `client_ip` as the canary bucketing key (a stable
+    /// per-client bucket, not the per-request `req_id`) and the per-host
+    /// `log_only_mode` as the total kill switch. In the shipped `log_only` posture
+    /// (empty overrides) the resolver returns at most `Log`, so this is
+    /// **record + persist** exactly as before E0 — the action-level shadow
+    /// guarantee. A Lane 1 legacy veto never reaches here (it took the `LegacyVeto`
+    /// arm and returned earlier).
+    fn dispatch_semantic(
+        &self,
+        ctx: &RequestCtx,
+        scope: InspectionScope,
+        verdict: crate::checks::SemanticVerdict,
+    ) -> Option<WafDecision> {
+        // Shadow persistence (plan §13.1): whenever the semantic lane produced any
+        // signal — even sub-threshold or on a degraded (fail-open) request —
+        // persist de-identified detection evidence so real-attack target practice
+        // can read detection / false-positive rates from the DB. Independent of the
+        // resolved action (a real Block is persisted too).
+        if !verdict.signals.is_empty() {
+            self.persist_semantic_observation(ctx, scope, &verdict);
+        }
+
+        // A degraded verdict means part of this request was never inspected —
+        // either a Lane 2 work budget ran out or the Lane 1 body budget withheld
+        // the body. `docs/dos-budget.md` calls this the `degrade` exceed
+        // behaviour, and until now it existed only as a column in
+        // `semantic_observations`, which is not something anyone alerts on.
+        // Counted per verdict, i.e. once per request phase that ran the lane;
+        // `prxwaf_budget_events_total` says which budget was responsible.
+        if verdict.degraded {
+            metrics::record_degraded();
+        }
+
+        // Resolve the effective action. `request_key = client_ip` gives a stable
+        // canary bucket per client; `host_config.log_only_mode` is threaded so the
+        // per-host total kill switch downgrades even an enforced family to Log. The
+        // primary family drives the per-family enforcement override.
+        let family = verdict
+            .primary_result
+            .as_ref()
+            .and_then(|r| crate::checks::AttackKind::from_phase(r.phase));
+        // Deliberately the full address, NOT `waf_common::net::RateLimitKey`.
+        //
+        // The per-IP limiters aggregate IPv6 to a /64 because they are accounting
+        // for a *resource* — a bucket a rotating client would otherwise mint an
+        // unbounded supply of, evicting everyone else's state on the way. This is
+        // not accounting; it is a sampling key for a rollout, and coarsening it
+        // hurts:
+        //
+        // * `rollout_bps` exists to bound the blast radius of turning semantic
+        //   enforcement on. The realised enforce-share concentrates on the
+        //   configured fraction only in proportion to the number of independent
+        //   keys observed. Bucketing by /64 collapses however many addresses a
+        //   prefix presents into one coin flip, so a single busy /64 turns a "1 %"
+        //   rollout into 0 % or 100 % of that prefix's traffic. That is exactly the
+        //   outcome the knob is there to prevent, and the error is asymmetric: an
+        //   over-aggregated limiter costs a legitimate client some quota, while an
+        //   over-aggregated canary blocks a whole subnet's traffic during the phase
+        //   where the operator has explicitly declared they do not yet trust the
+        //   detector.
+        // * There is no evasion to close. Landing outside the canary yields `Log`,
+        //   which is where 100 % of traffic sits in the shipped posture
+        //   (`rollout_bps = 0`) and where everything outside the experiment sits
+        //   otherwise. Lane 1, OWASP CRS, CC and the blocklists all run regardless,
+        //   so rotating out of a canary bucket gains an attacker nothing.
+        // * Per-client stability is already delivered. The contrast this key draws
+        //   is against `req_id`, which changes every request; a client's address is
+        //   stable for the life of a connection and, for RFC 4941 temporary
+        //   addresses, for about a day — the same churn an IPv4 DHCP lease has
+        //   always given this bucketing.
+        let request_key = ctx.client_ip.to_string();
+        let effective = self.content_security.load().resolve_enforced_action(
+            verdict.recommendation,
+            family,
+            verdict.enforce_safe,
+            &ctx.host_config.code,
+            &request_key,
+            ctx.host_config.log_only_mode,
+            Instant::now(),
+        );
+
+        match effective {
+            SemanticAction::Block => verdict
+                .primary_result
+                .map(|result| self.record_block(ctx, result, false)),
+            SemanticAction::Log => {
+                if let Some(result) = verdict.primary_result {
+                    self.record_semantic_log(ctx, result);
+                }
+                None
+            }
+            SemanticAction::None => None,
+        }
+    }
+
+    /// Persist a Lane 2 semantic observation into `semantic_observations`
+    /// (plan §13.1). The `observations` JSONB is **de-identified**: it carries
+    /// only the structural signal breakdown (detector / attack / field / scope /
+    /// confidence / `rule_key` / provenance) and **never** the raw payload or the
+    /// per-signal `detail` text. Enqueued on a **bounded** MPSC sink drained by a
+    /// single background worker (codex A-1): the hot path only `try_send`s, and a
+    /// flood is dropped + counted rather than spawning unbounded tasks / inserts.
+    fn persist_semantic_observation(
+        &self,
+        ctx: &RequestCtx,
+        scope: InspectionScope,
+        verdict: &crate::checks::SemanticVerdict,
+    ) {
+        let observations = serde_json::Value::Array(
+            verdict
+                .signals
+                .iter()
+                .map(|s| {
+                    serde_json::json!({
+                        "detector": s.detector.as_config_str(),
+                        "attack": s.attack.as_config_key(),
+                        "field": s.field.as_ref(),
+                        "scope": s.scope.as_str(),
+                        "confidence": s.confidence,
+                        "rule_key": s.rule_key,
+                        "provenance": s.provenance.as_str(),
+                    })
+                })
+                .collect(),
+        );
+        let recommendation = match verdict.recommendation {
+            SemanticAction::Block => "block",
+            SemanticAction::Log => "log",
+            SemanticAction::None => "none",
+        };
+        let obs = CreateSemanticObservation {
+            host_code: ctx.host_config.code.clone(),
+            client_ip: ctx.client_ip.to_string(),
+            req_id: ctx.req_id.clone(),
+            scope: scope.as_str().to_string(),
+            request_score: i16::from(verdict.request_score),
+            recommendation: recommendation.to_string(),
+            degraded: verdict.degraded,
+            // Still mirrors `degraded`. There are now two degradation sources —
+            // the Lane 2 work budget and the Lane 1 body budget — and the verdict
+            // folds them into one flag, so this column cannot separate them
+            // either. It is kept rather than dropped because the schema is
+            // written and read by tooling; treat both columns as "part of this
+            // request was never inspected", and read the WARN log
+            // (`Lane 1 body budget exceeded`) when the distinction matters.
+            exhausted: verdict.degraded,
+            pipeline: "semantic".to_string(),
+            schema_version: 1,
+            observations,
+        };
+        // Bounded, back-pressured enqueue (codex A-1). Never awaits, never spawns
+        // per-observation; a full channel drops + counts rather than growing
+        // unbounded tasks / DB pressure under flood.
+        self.semantic_sink.try_persist(obs);
+    }
+
+    /// Record a Lane 2 semantic detection as a forced `LogOnly` security event.
+    ///
+    /// **Never** calls `record_block` (which would emit a Block when the host is
+    /// not in log-only mode). Semantic shadow detections are deliberately **not**
+    /// reported to the community feed — unproven semantic signals must not
+    /// pollute the shared blocklist.
+    ///
+    /// Enqueued on the **bounded** semantic sink (codex A-1): unlike the legacy /
+    /// custom `log_security_event` path (which spawns one fire-and-forget task per
+    /// event and is unchanged), the opt-in shadow lane must not let attacker
+    /// traffic fan out unbounded Tokio tasks / `security_events` inserts. The hot
+    /// path only `try_send`s; a full channel drops + counts (a separate metric
+    /// from the observation channel). This deliberately does not go through
+    /// [`Self::log_security_event`] so the legacy/custom logging behaviour stays
+    /// byte-for-byte unchanged.
+    fn record_semantic_log(&self, ctx: &RequestCtx, result: DetectionResult) {
+        // The shadow lane does not go through `log_security_event` (that would
+        // change the legacy logging behaviour), so it counts its own detections
+        // here. Same metric, same labels: an operator comparing Lane 2's
+        // log_only volume against Lane 1's block volume — which is the whole
+        // point of running a shadow lane — must be able to read both off one
+        // series.
+        metrics::record_detection(result.phase, metrics::VerdictAction::LogOnly);
+        let event = CreateSecurityEvent {
+            host_code: ctx.host_config.code.clone(),
+            client_ip: ctx.client_ip.to_string(),
+            method: ctx.method.clone(),
+            path: ctx.path.clone(),
+            rule_id: result.rule_id,
+            rule_name: result.rule_name,
+            // Shadow semantic detections are always LogOnly.
+            action: "log_only".to_string(),
+            detail: Some(result.detail),
+            geo_info: ctx.geo.as_ref().map(|g| {
+                serde_json::json!({
+                    "country": g.country,
+                    "province": g.province,
+                    "city": g.city,
+                    "isp": g.isp,
+                    "iso_code": g.iso_code,
+                })
+            }),
+        };
+        self.semantic_sink.try_persist_event(event);
+    }
+
+    /// Dispatch a custom-rule match on its configured action (M-7).
+    ///
+    /// Returns `Some(decision)` when the request must short-circuit (allow /
+    /// block / challenge) and `None` when the rule only logged and the pipeline
+    /// should continue. Shared by the database-backed and cluster-synced custom
+    /// rule engines so both behave identically.
+    fn dispatch_custom_match(&self, ctx: &RequestCtx, m: CustomRuleMatch) -> Option<WafDecision> {
+        match m.action {
+            // Allow acts as an explicit exception: short-circuit and allow.
+            RuleAction::Allow => Some(WafDecision::allow()),
+            // Log records the hit but lets the request continue the pipeline.
+            RuleAction::Log => {
+                let decision = WafDecision {
+                    action: WafAction::LogOnly,
+                    result: Some(m.result),
+                };
+                self.log_security_event(ctx, &decision);
+                self.report_community_signal(ctx, &decision);
+                None
+            }
+            // Block / Challenge deny using the rule's configured status code
+            // (Challenge has no interactive backend yet, so it denies too).
+            RuleAction::Block | RuleAction::Challenge => {
+                Some(self.record_block_status(ctx, m.result, m.action_status, m.action_msg, true))
+            }
+        }
+    }
+
+    /// Run the header-phase WAF inspection pipeline (the full pipeline).
+    ///
+    /// `ctx` is taken as `&mut` so the engine can enrich it with `GeoIP` data
+    /// before the checker pipeline runs.  This is the **only** place CC / IP /
+    /// URL / geo / bouncer / community checks run, so rate-limit counting and
+    /// community reporting happen exactly once per request.  Callers should
+    /// check `decision.is_allowed()`.
+    pub async fn inspect(&self, ctx: &mut RequestCtx) -> WafDecision {
+        let mut state = self.new_content_inspection_state();
+        self.inspect_with_state(ctx, &mut state).await
+    }
+
+    /// Create a fresh per-request Lane 2 work-budget state using the engine's
+    /// compiled budget. HTTP/1.1 stores this in `GatewayCtx` (shared across the
+    /// header and body phases); HTTP/3 keeps a local instance (plan §12.3).
+    #[must_use]
+    pub fn new_content_inspection_state(&self) -> ContentInspectionState {
+        ContentInspectionState::new(self.content_security.load().config().budget)
+    }
+
+    /// Header-phase inspection sharing a caller-owned Lane 2 budget `state`
+    /// across phases (see [`Self::new_content_inspection_state`]). The public
+    /// [`Self::inspect`] wraps this with a per-call state.
+    pub async fn inspect_with_state(&self, ctx: &mut RequestCtx, state: &mut ContentInspectionState) -> WafDecision {
+        // Audit-log marker, before anything can short-circuit: the marker's
+        // whole job is to delimit a position in the log, so it has to be
+        // written for every request that carries the header, including one the
+        // guard or an early phase would drop. A no-op unless the audit log is
+        // enabled *and* a marker header is configured (both off by default).
+        if let Some(sink) = self.audit_log.as_ref() {
+            sink.record_marker(ctx);
+        }
+
+        // Skip WAF if guard is disabled for this host
+        if !ctx.host_config.guard_status {
+            return WafDecision::allow();
+        }
+
+        // ── GeoIP enrichment — populate ctx.geo before any checks ────────────
+        if let Some(geoip) = self.geoip.get() {
+            ctx.geo = Some(geoip.lookup(ctx.client_ip));
+        }
+
+        // Cluster-synced IP/URL rules live in a separate, DB-isolated store.
+        // Snapshot once for this pipeline; `None` on a standalone node.
+        let synced = self.synced_snapshot();
+        let host_code = ctx.host_config.code.clone();
+
+        // ── Phase 1: IP Whitelist — allow immediately if matched ──────────────
+        let ip_whitelist = check_ip_whitelist(ctx, &self.store);
+        if let Some(ref result) = ip_whitelist.result
+            && matches!(ip_whitelist.action, WafAction::Allow)
+            && result.phase == waf_common::Phase::IpWhitelist
+        {
+            debug!("Request allowed by IP whitelist: {}", ctx.client_ip);
+            return ip_whitelist;
+        }
+        if let Some(s) = &synced
+            && s.allow_ips.matches(&host_code, ctx.client_ip)
+        {
+            debug!("Request allowed by synced IP whitelist: {}", ctx.client_ip);
+            return WafDecision {
+                action: WafAction::Allow,
+                result: Some(DetectionResult {
+                    rule_id: None,
+                    rule_name: "IP Whitelist (Cluster Sync)".to_string(),
+                    phase: waf_common::Phase::IpWhitelist,
+                    detail: format!("IP {} matched synced whitelist", ctx.client_ip),
+                }),
+            };
+        }
+
+        // ── Phase 2: IP Blacklist — block if matched ───────────────────────────
+        let ip_blacklist = check_ip_blacklist(ctx, &self.store);
+        if !ip_blacklist.is_allowed() {
+            self.log_attack(ctx, &ip_blacklist);
+            self.report_community_signal(ctx, &ip_blacklist);
+            return ip_blacklist;
+        }
+        if let Some(s) = &synced
+            && s.block_ips.matches(&host_code, ctx.client_ip)
+        {
+            let decision = WafDecision::block(
+                403,
+                Some("Access denied.".to_string()),
+                DetectionResult {
+                    rule_id: None,
+                    rule_name: "IP Blacklist (Cluster Sync)".to_string(),
+                    phase: waf_common::Phase::IpBlacklist,
+                    detail: format!("IP {} matched synced blacklist", ctx.client_ip),
+                },
+            );
+            self.log_attack(ctx, &decision);
+            self.report_community_signal(ctx, &decision);
+            return decision;
+        }
+
+        // ── Phase 3: URL Whitelist ─────────────────────────────────────────────
+        // A whitelist hit is an *exemption from content inspection*, not a
+        // blanket "allow": it is resolved here (so it still wins over the URL
+        // blacklist, as before) but the allow decision is held back until the
+        // client-scoped phases below have run. A URL rule cannot express trust
+        // in a *client*, so it must not switch off IP reputation, geo control
+        // or rate limiting — that would turn any whitelisted prefix into a free
+        // DoS / blocklist-evasion channel.
+        let mut url_whitelist = check_url_whitelist(ctx, &self.store);
+        if url_whitelist.is_none()
+            && let Some(s) = &synced
+            && let Some(rule_id) = crate::checker::match_url_whitelist(&s.allow_urls, &host_code, &ctx.path)
+        {
+            url_whitelist = Some(WafDecision {
+                action: WafAction::Allow,
+                result: Some(DetectionResult {
+                    rule_id: Some(rule_id),
+                    rule_name: "URL Whitelist (Cluster Sync)".to_string(),
+                    phase: waf_common::Phase::UrlWhitelist,
+                    detail: format!("Path {} matched synced URL whitelist", ctx.path),
+                }),
+            });
+        }
+
+        // ── Phase 4: URL Blacklist — block if matched ──────────────────────────
+        if url_whitelist.is_none() {
+            let url_bl = check_url_blacklist(ctx, &self.store);
+            if !url_bl.is_allowed() {
+                self.log_attack(ctx, &url_bl);
+                self.report_community_signal(ctx, &url_bl);
+                return url_bl;
+            }
+            if let Some(s) = &synced
+                // Match the raw, decoded and normalised path (M-6 evasion parity).
+                && let Some(rule_id) = crate::checker::match_url_blacklist(&s.block_urls, &host_code, &ctx.path)
+            {
+                let decision = WafDecision::block(
+                    403,
+                    Some("Access denied.".to_string()),
+                    DetectionResult {
+                        rule_id: Some(rule_id),
+                        rule_name: "URL Blacklist (Cluster Sync)".to_string(),
+                        phase: waf_common::Phase::UrlBlacklist,
+                        detail: format!("Path {} matched synced URL blacklist", ctx.path),
+                    },
+                );
+                self.log_attack(ctx, &decision);
+                self.report_community_signal(ctx, &decision);
+                return decision;
+            }
+        }
+
+        // ── Phase 16a: CrowdSec Bouncer — fast cache lookup ───────────────────
+        if let Some(cs) = self.crowdsec_checker.get() {
+            if let Some(result) = cs.check(ctx) {
+                return self.record_block(ctx, result, true);
+            }
+            // The lookup missed. On the default path that settles it, and
+            // `fallback_for_miss` says so after one comparison against an
+            // immutable config field — no atomic, no branch misprediction, the
+            // pre-existing behaviour byte for byte. It answers `Some` only when
+            // the operator asked for a non-`allow` posture *and* the bouncer
+            // currently has no decision set to have missed against, i.e. the
+            // miss meant "I never got the list", not "this IP is clean".
+            if let Some(action) = cs.fallback_for_miss() {
+                // Reached only when the decision cache is empty *and* LAPI is
+                // unreachable — "I never got the ban list", not "this IP is
+                // clean". With `fallback_action = "block"` this refuses every
+                // request, so the rate here is the difference between a
+                // CrowdSec outage and a site outage.
+                metrics::record_budget_event(metrics::BudgetEvent::CrowdSecFallback);
+                match action {
+                    FallbackAction::Block => {
+                        let result = crate::crowdsec::lapi_unavailable_detection();
+                        // Not reported to the community feed: the outage is ours,
+                        // not evidence about this client (same reasoning as the
+                        // AppSec fallback above).
+                        return self.record_block(ctx, result, false);
+                    }
+                    FallbackAction::Log => {
+                        // Record the outage but let the request continue.
+                        let result = crate::crowdsec::lapi_unavailable_detection();
+                        let decision = WafDecision {
+                            action: WafAction::LogOnly,
+                            result: Some(result),
+                        };
+                        self.log_security_event(ctx, &decision);
+                    }
+                    FallbackAction::Allow => {}
+                }
+            }
+        }
+
+        // ── Phase 18: Community blocklist ─────────────────────────────────────
+        if let Some(cc) = self.community_checker.get()
+            && let Some(result) = cc.check(ctx)
+        {
+            // Community detections are not reported back to the community feed.
+            return self.record_block(ctx, result, false);
+        }
+
+        // ── Phase 17: GeoIP access control ────────────────────────────────────
+        if let Some(result) = self.geo_check.check(ctx) {
+            return self.record_block(ctx, result, true);
+        }
+
+        // ── Phase 11: CC / rate limit — single counting point ─────────────────
+        if let Some(result) = self.cc_check.check(ctx) {
+            return self.record_block(ctx, result, true);
+        }
+
+        // ── Phase 3 (deferred): URL whitelist exemption ───────────────────────
+        // Every client-scoped phase above has now run and cleared the request.
+        // The whitelist exempts what remains — scanner / bot fingerprinting,
+        // the signature and content detectors, custom rules, OWASP CRS,
+        // sensitive-data and hotlink — which is exactly the false-positive
+        // surface an allow rule exists to silence (a site that deliberately
+        // serves `/phpmyadmin` still whitelists it successfully). The body
+        // phase is unaffected: it never consulted the whitelist.
+        if let Some(decision) = url_whitelist {
+            debug!(
+                "Request exempted from content inspection by URL whitelist: {}",
+                ctx.path
+            );
+            return decision;
+        }
+
+        // ── Phase 8 / 10: scanner + bot (header-only) ─────────────────────────
+        for checker in &self.header_checkers {
+            if let Some(result) = checker.check(ctx) {
+                return self.record_block(ctx, result, true);
+            }
+        }
+
+        // ── Phase 5-14: content-type detectors + custom + owasp + sensitive ───
+        if let Some(decision) = self.inspect_content(ctx, InspectionScope::Header, state).await {
+            return decision;
+        }
+
+        // ── Phase 15: Anti-hotlinking ──────────────────────────────────────────
+        if let Some(result) = self.hotlink.check(ctx) {
+            return self.record_block(ctx, result, true);
+        }
+
+        WafDecision::allow()
+    }
+
+    /// Run the body-phase WAF inspection.
+    ///
+    /// Only content-type detection runs here (`SQLi` / XSS / RCE / traversal /
+    /// sensitive / custom / OWASP / `AppSec`) against the now-populated
+    /// `body_preview`.  CC / IP / URL / geo / bouncer / community are **not**
+    /// re-run — they were already evaluated (and counted) in [`inspect`] during
+    /// the header phase.
+    pub async fn inspect_body(&self, ctx: &mut RequestCtx) -> WafDecision {
+        let mut state = self.new_content_inspection_state();
+        self.inspect_body_with_state(ctx, &mut state).await
+    }
+
+    /// Body-phase inspection sharing a caller-owned Lane 2 budget `state` with
+    /// the header phase (plan §12.3). The public [`Self::inspect_body`] wraps
+    /// this with a per-call state.
+    pub async fn inspect_body_with_state(
+        &self,
+        ctx: &mut RequestCtx,
+        state: &mut ContentInspectionState,
+    ) -> WafDecision {
+        // Skip WAF if guard is disabled for this host
+        if !ctx.host_config.guard_status {
+            return WafDecision::allow();
+        }
+
+        // Enrich GeoIP for custom rules that reference geo fields on the body
+        // phase (the header-phase enrichment ran on a separate ctx clone).
+        if let Some(geoip) = self.geoip.get()
+            && ctx.geo.is_none()
+        {
+            ctx.geo = Some(geoip.lookup(ctx.client_ip));
+        }
+
+        if let Some(decision) = self.inspect_content(ctx, InspectionScope::Body, state).await {
+            return decision;
+        }
+
+        WafDecision::allow()
+    }
+
+    // ── Logging helpers ───────────────────────────────────────────────────────
+
+    /// Queue a Phase 1/2 event for the `attack_logs` table.
+    ///
+    /// Synchronous and non-blocking: one `try_send` into a bounded channel. It
+    /// does not spawn, does not await and does not touch the database — see
+    /// [`crate::detection_sink`] for why the previous spawn-per-detection was a
+    /// denial of service and what is given up instead.
+    fn log_attack(&self, ctx: &RequestCtx, decision: &WafDecision) {
+        let Some(result) = &decision.result else {
+            return;
+        };
+
+        let action_str = metrics::RequestAction::of(&decision.action).label();
+
+        record_detection_metric(decision, result);
+
+        let log = AttackLog {
+            id: Uuid::new_v4(),
+            host_code: ctx.host_config.code.clone(),
+            host: ctx.host.clone(),
+            client_ip: ctx.client_ip.to_string(),
+            method: ctx.method.clone(),
+            path: ctx.path.clone(),
+            query: if ctx.query.is_empty() {
+                None
+            } else {
+                Some(ctx.query.clone())
+            },
+            rule_id: result.rule_id.clone(),
+            rule_name: result.rule_name.clone(),
+            action: action_str.to_string(),
+            phase: result.phase.to_string(),
+            detail: Some(result.detail.clone()),
+            request_headers: None,
+            geo_info: ctx.geo.as_ref().map(|g| {
+                serde_json::json!({
+                    "country": g.country,
+                    "province": g.province,
+                    "city": g.city,
+                    "isp": g.isp,
+                    "iso_code": g.iso_code,
+                })
+            }),
+            created_at: chrono::Utc::now(),
+        };
+
+        self.detection_sink.try_persist_attack_log(log);
+    }
+
+    /// Queue a Phase 2+ event for the `security_events` table.
+    ///
+    /// Same discipline as [`Self::log_attack`]: bounded, synchronous, counted
+    /// when it has to drop.
+    fn log_security_event(&self, ctx: &RequestCtx, decision: &WafDecision) {
+        let Some(result) = &decision.result else {
+            return;
+        };
+
+        let action_str = metrics::RequestAction::of(&decision.action).label();
+
+        record_detection_metric(decision, result);
+
+        let event = CreateSecurityEvent {
+            host_code: ctx.host_config.code.clone(),
+            client_ip: ctx.client_ip.to_string(),
+            method: ctx.method.clone(),
+            path: ctx.path.clone(),
+            rule_id: result.rule_id.clone(),
+            rule_name: result.rule_name.clone(),
+            action: action_str.to_string(),
+            detail: Some(result.detail.clone()),
+            geo_info: ctx.geo.as_ref().map(|g| {
+                serde_json::json!({
+                    "country": g.country,
+                    "province": g.province,
+                    "city": g.city,
+                    "isp": g.isp,
+                    "iso_code": g.iso_code,
+                })
+            }),
+        };
+
+        self.detection_sink.try_persist_security_event(event);
+    }
+
+    /// Push a detection signal to the community reporter via bounded channel.
+    ///
+    /// This is a **synchronous** call on the hot path — no `tokio::spawn`,
+    /// no async mutex, just a single `try_send` into an MPSC channel.
+    /// When the channel is full (back-pressure from flood traffic), the signal is silently
+    /// dropped and the reporter logs the drop count periodically.
+    fn report_community_signal(&self, ctx: &RequestCtx, decision: &WafDecision) {
+        let Some(reporter) = self.community_reporter.get() else {
+            return;
+        };
+        let Some(result) = &decision.result else {
+            return;
+        };
+
+        let req_info = RequestInfo {
+            http_method: ctx.method.clone(),
+            request_path: ctx.path.clone(),
+            request_host: ctx.host.clone(),
+            geo_country: ctx.geo.as_ref().map(|g| g.iso_code.clone()),
+        };
+
+        reporter.try_push_detection(ctx.client_ip, result, Some(&req_info));
+    }
+}
