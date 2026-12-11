@@ -1,18 +1,11 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  Search,
-  RefreshCw,
-  CreditCard,
-  ShieldCheck,
-  ShieldX,
-  CalendarDays,
-} from "lucide-react";
+import { Search, RefreshCw, CreditCard, ShieldCheck, ShieldX, CalendarDays } from "lucide-react";
 
 type MembershipCard = {
   id: string;
   membership_number: string;
-  status: string;
+  status: "active" | "revoked";
   issued_at: string;
   expires_at: string | null;
   applicant_id: string;
@@ -28,18 +21,16 @@ export default function MembershipCardsAdmin() {
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await (supabase as unknown as { from: (t: string) => any })
+    const { data, error: fetchError } = await supabase
       .from("membership_cards")
-      .select(
-        "id, membership_number, status, issued_at, expires_at, applicant_id",
-      )
+      .select("id, membership_number, status, issued_at, expires_at, applicant_id")
       .order("issued_at", { ascending: false });
 
     if (fetchError) {
       setError(fetchError.message);
       setCards([]);
     } else {
-      setCards((data ?? []) as MembershipCard[]);
+      setCards(data ?? []);
     }
 
     setLoading(false);
@@ -50,16 +41,13 @@ export default function MembershipCardsAdmin() {
   }, []);
 
   async function revokeCard(cardId: string) {
-    const confirmed = window.confirm(
-      "هل أنت متأكد من إلغاء بطاقة العضوية؟",
-    );
+    const confirmed = window.confirm("هل أنت متأكد من إلغاء بطاقة العضوية؟");
 
     if (!confirmed) return;
 
-    const { error: revokeError } = await (supabase as unknown as { rpc: (n: string, a: object) => any }).rpc(
-      "revoke_membership_card",
-      { p_card_id: cardId },
-    );
+    const { error: revokeError } = await supabase.rpc("revoke_membership_card", {
+      p_card_id: cardId,
+    });
 
     if (revokeError) {
       setError(revokeError.message);
@@ -70,9 +58,7 @@ export default function MembershipCardsAdmin() {
   }
 
   const filteredCards = cards.filter((card) =>
-    card.membership_number
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
+    card.membership_number.toLowerCase().includes(search.trim().toLowerCase()),
   );
 
   function formatDate(date: string) {
@@ -85,9 +71,7 @@ export default function MembershipCardsAdmin() {
         <div>
           <div className="flex items-center gap-2">
             <CreditCard className="h-6 w-6 text-blue-600" />
-            <h2 className="text-xl font-bold">
-              إدارة بطاقات العضوية الرقمية
-            </h2>
+            <h2 className="text-xl font-bold">إدارة بطاقات العضوية الرقمية</h2>
           </div>
           <p className="mt-2 text-sm text-muted-foreground">
             متابعة البطاقات الصادرة وحالات العضوية.
@@ -107,25 +91,19 @@ export default function MembershipCardsAdmin() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">
-            إجمالي البطاقات
-          </p>
+          <p className="text-sm text-muted-foreground">إجمالي البطاقات</p>
           <p className="mt-2 text-2xl font-bold">{cards.length}</p>
         </div>
 
         <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">
-            البطاقات النشطة
-          </p>
+          <p className="text-sm text-muted-foreground">البطاقات النشطة</p>
           <p className="mt-2 text-2xl font-bold text-green-600">
             {cards.filter((card) => card.status === "active").length}
           </p>
         </div>
 
         <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">
-            البطاقات الملغاة
-          </p>
+          <p className="text-sm text-muted-foreground">البطاقات الملغاة</p>
           <p className="mt-2 text-2xl font-bold text-red-600">
             {cards.filter((card) => card.status === "revoked").length}
           </p>
@@ -149,9 +127,7 @@ export default function MembershipCardsAdmin() {
       )}
 
       {loading ? (
-        <div className="py-10 text-center text-muted-foreground">
-          جارٍ تحميل البطاقات...
-        </div>
+        <div className="py-10 text-center text-muted-foreground">جارٍ تحميل البطاقات...</div>
       ) : filteredCards.length === 0 ? (
         <div className="rounded-xl border p-10 text-center text-muted-foreground">
           لا توجد بطاقات عضوية مطابقة.
@@ -184,9 +160,7 @@ export default function MembershipCardsAdmin() {
                   </td>
 
                   <td className="p-4">
-                    {card.expires_at
-                      ? formatDate(card.expires_at)
-                      : "غير محدد"}
+                    {card.expires_at ? formatDate(card.expires_at) : "غير محدد"}
                   </td>
 
                   <td className="p-4">

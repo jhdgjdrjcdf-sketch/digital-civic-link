@@ -27,7 +27,7 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(cpp_httplib nlohmann_json)
 
-add_executable(dcl-exam-engine src/main.cpp)
+add_executable(dcl-exam-engine main.cpp)
 target_include_directories(dcl-exam-engine PRIVATE include)
 target_link_libraries(
   dcl-exam-engine
@@ -37,8 +37,13 @@ target_link_libraries(
 )
 
 if(BUILD_TESTING)
-  add_executable(dcl-exam-engine-tests tests/grade_tests.cpp)
+  add_executable(dcl-exam-engine-tests grade_tests.cpp)
   target_include_directories(dcl-exam-engine-tests PRIVATE include)
+  if(MSVC)
+    target_compile_options(dcl-exam-engine-tests PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(dcl-exam-engine-tests PRIVATE -UNDEBUG)
+  endif()
   add_test(NAME dcl-exam-engine-tests COMMAND dcl-exam-engine-tests)
 endif()
 

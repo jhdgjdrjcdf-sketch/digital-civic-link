@@ -7,7 +7,7 @@ from src.core.config import settings
 from src.api.v1.endpoints import items
 
 # Create the v1 router
-router = APIRouter()
+router = APIRouter(prefix="/v1")
 
 # Include all endpoint routers
 router.include_router(items.router)

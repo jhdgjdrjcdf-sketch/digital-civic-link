@@ -6,9 +6,9 @@ from datetime import datetime
 from typing import Any, Dict
 
 from sqlalchemy import MetaData
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import Uuid
 
 # Convention for constraint naming to avoid SQLAlchemy warnings
 convention = {
@@ -53,7 +53,7 @@ class TimestampMixin:
 class UUIDMixin:
     """Mixin to add a UUID primary key to models"""
     id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+        Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
 
 

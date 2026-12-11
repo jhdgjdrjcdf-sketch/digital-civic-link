@@ -1,3 +1,4 @@
+# Cargo and the Docker build expect this manifest filename to use this casing.
 [package]
 name = "dcl-privacy-shield"
 version = "0.1.0"

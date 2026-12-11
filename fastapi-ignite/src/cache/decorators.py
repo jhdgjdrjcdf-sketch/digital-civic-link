@@ -9,6 +9,7 @@ import logging
 from typing import Any, Callable, Dict, Optional, Tuple, Type, Union
 
 from fastapi import Depends, Request
+from fastapi.encoders import jsonable_encoder
 
 from src.cache.backends.base import CacheBackend
 from src.cache.backends.factory import get_cache_backend
@@ -29,7 +30,7 @@ def _get_cache_key(
     Generate a cache key from function name and arguments
     """
     # Create a deterministic string representation of args and kwargs
-    args_str = json.dumps(args_dict, sort_keys=True)
+    args_str = json.dumps(args_dict, sort_keys=True, default=str)
     
     # Create a hash of the arguments to keep key length reasonable
     args_hash = hashlib.md5(args_str.encode()).hexdigest()
@@ -60,54 +61,46 @@ def cached(
         
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            # Apply cache dependency if not provided
-            cache_backend = kwargs.get("cache")
-            if cache_backend is None:
-                # Use the singleton cache backend
-                cache_backend = get_cache_backend()
-                
+            try:
+                cache_backend = kwargs.get("cache") or get_cache_backend()
+            except Exception as e:
+                logger.error(f"Cache error: {str(e)}")
+                return await func(*args, **kwargs)
+
             # Build a dictionary of all arguments with their parameter names
             bound_args = sig.bind(*args, **kwargs)
             bound_args.apply_defaults()
-            arg_dict = {k: v for k, v in bound_args.arguments.items() 
-                        if k not in exclude_keys and not isinstance(v, (CacheBackend, Request))}
-            
+            arg_dict = {
+                k: v
+                for k, v in bound_args.arguments.items()
+                if k not in exclude_keys and not isinstance(v, (CacheBackend, Request))
+            }
+
             # Generate the cache key
-            if key_builder:
-                cache_key = key_builder(*args, **kwargs)
-            else:
-                cache_key = _get_cache_key(key_prefix, func_name, arg_dict)
-            
-            # Try to get value from cache
             try:
+                if key_builder:
+                    cache_key = key_builder(*args, **kwargs)
+                else:
+                    cache_key = _get_cache_key(key_prefix, func_name, arg_dict)
+
                 cached_value = await cache_backend.get(cache_key)
-                if cached_value:
-                    logger.debug(f"Cache hit for key: {cache_key}")
-                    # Deserialize the cached value from JSON
+                if cached_value is not None:
                     return json.loads(cached_value)
-                    
-                logger.debug(f"Cache miss for key: {cache_key}")
-                # Call the original function
-                result = await func(*args, **kwargs)
-                
-                # Calculate TTL
-                actual_ttl = ttl if ttl is not None else settings.CACHE_TTL_SECONDS
-                
-                # Serialize result to JSON and store in cache
-                serialized = json.dumps(result)
-                await cache_backend.set(
-                    cache_key,
-                    serialized,
-                    ex=actual_ttl
-                )
-                
-                return result
             except Exception as e:
-                # Log the error but don't fail the function
                 logger.error(f"Cache error: {str(e)}")
-                # Call the original function without caching
                 return await func(*args, **kwargs)
-                    
+
+            result = await func(*args, **kwargs)
+
+            try:
+                actual_ttl = ttl if ttl is not None else settings.CACHE_TTL_SECONDS
+                serialized = json.dumps(jsonable_encoder(result))
+                await cache_backend.set(cache_key, serialized, ex=actual_ttl)
+            except Exception as e:
+                logger.error(f"Cache error: {str(e)}")
+
+            return result
+
         return wrapper
     return decorator
 

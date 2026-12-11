@@ -5,23 +5,22 @@ import asyncio
 import os
 from typing import AsyncGenerator, Generator
 
+# Keep tests independent of the developer's scheduler and cache services.
+os.environ["ENV"] = "test"
+os.environ["CACHE_BACKEND_TYPE"] = "memory"
+
 import pytest
 import pytest_asyncio
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import (
     AsyncSession, async_sessionmaker, create_async_engine
 )
 
-from src.core.config import settings
 from src.db.base import Base
 from src.db.session import get_db
-from src.main import create_application
-
-
-# Set test environment
-os.environ["ENV"] = "test"
+from main import create_application
 
 
 @pytest.fixture(scope="session")
@@ -49,13 +48,7 @@ async def test_db_engine():
     """
     Create a test database engine.
     """
-    # Create a new test database URL
-    TEST_DATABASE_URL = settings.DATABASE_URI.replace(
-        f"/{settings.POSTGRES_DB}", "/test_db"
-    )
-    
-    # Create engine for test database
-    engine = create_async_engine(TEST_DATABASE_URL, echo=True)
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     
     # Create all tables
     async with engine.begin() as conn:
@@ -83,19 +76,26 @@ async def test_db(test_app: FastAPI, test_db_engine) -> AsyncGenerator[AsyncSess
     
     # Use session factory
     test_session_factory = async_sessionmaker(
-        connection, expire_on_commit=False
+        connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
     )
     
-    # Create a session
-    async with test_session_factory() as session:
-        # Override the get_db dependency
-        test_app.dependency_overrides[get_db] = lambda: test_session_factory()
-        
-        yield session
-    
-    # Rollback the transaction
-    await transaction.rollback()
-    await connection.close()
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with test_session_factory() as session:
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    test_app.dependency_overrides[get_db] = override_get_db
+    try:
+        async with test_session_factory() as session:
+            yield session
+    finally:
+        test_app.dependency_overrides.pop(get_db, None)
+        await transaction.rollback()
+        await connection.close()
 
 
 @pytest_asyncio.fixture
@@ -104,7 +104,7 @@ async def client(test_app: FastAPI) -> AsyncGenerator[AsyncClient, None]:
     Create an async HTTP client for testing.
     """
     async with AsyncClient(
-        app=test_app,
+        transport=ASGITransport(app=test_app),
         base_url="http://test",
     ) as client:
         yield client

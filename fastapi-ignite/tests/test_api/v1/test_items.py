@@ -63,7 +63,9 @@ async def test_read_item(client: AsyncClient, test_db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_nonexistent_item(client: AsyncClient) -> None:
+async def test_read_nonexistent_item(
+    client: AsyncClient, test_db: AsyncSession
+) -> None:
     """
     Test retrieving a non-existent item
     """
@@ -119,6 +121,9 @@ async def test_delete_item(client: AsyncClient, test_db: AsyncSession) -> None:
     await test_db.commit()
     await test_db.refresh(item)
     
+    cached_response = await client.get(f"/api/v1/items/cached/{item.id}")
+    assert cached_response.status_code == 200
+
     # Send delete request
     response = await client.delete(f"/api/v1/items/{item.id}")
     
@@ -128,6 +133,8 @@ async def test_delete_item(client: AsyncClient, test_db: AsyncSession) -> None:
     # Verify item is gone
     check_response = await client.get(f"/api/v1/items/{item.id}")
     assert check_response.status_code == 404
+    cached_response = await client.get(f"/api/v1/items/cached/{item.id}")
+    assert cached_response.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -174,7 +181,7 @@ async def test_search_items(client: AsyncClient, test_db: AsyncSession) -> None:
     items = [
         Item(name="Special Widget", description="A unique item for search", is_active=True),
         Item(name="Regular Item", description="Contains special keyword", is_active=True),
-        Item(name="Another Item", description="Nothing special here", is_active=True),
+        Item(name="Another Item", description="Nothing noteworthy here", is_active=True),
     ]
     
     for item in items:

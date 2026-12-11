@@ -8,7 +8,7 @@ use axum::{
 use reqwest::Client;
 use serde::Serialize;
 use serde_json::Value;
-use std::{env, net::SocketAddr};
+use std::env;
 use tower_http::{
     cors::CorsLayer,
     trace::TraceLayer,
@@ -92,8 +92,8 @@ async fn verify_card(
         ));
     }
 
-    let result = response
-        .json::<Value>()
+    let results = response
+        .json::<Vec<Value>>()
         .await
         .map_err(|_| {
             error_response(
@@ -101,6 +101,13 @@ async fn verify_card(
                 "Invalid response from verification service",
             )
         })?;
+
+    let Some(result) = results.into_iter().next() else {
+        return Err(error_response(
+            StatusCode::NOT_FOUND,
+            "Membership card was not found",
+        ));
+    };
 
     Ok(Json(result))
 }
@@ -123,7 +130,7 @@ async fn main() {
         .expect("SUPABASE_ANON_KEY must be configured");
 
     let frontend_origin = env::var("FRONTEND_ORIGIN")
-        .unwrap_or_else(|_| "http://localhost:3000".to_string());
+        .unwrap_or_else(|_| "http://localhost:5173".to_string());
 
     let host = env::var("HOST")
         .unwrap_or_else(|_| "0.0.0.0".to_string());
@@ -150,7 +157,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(health))
-        .route("/api/verify/:token", get(verify_card))
+        .route("/v1/membership/verify/:token", get(verify_card))
         .with_state(state)
         .layer(cors)
         .layer(TraceLayer::new_for_http());

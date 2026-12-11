@@ -8,7 +8,6 @@ type Verification = {
   issued_at: string;
   expires_at: string | null;
   is_valid: boolean;
-  message: string;
 };
 
 export const Route = createFileRoute("/membership/verify/$token")({
@@ -30,8 +29,8 @@ function VerifyMembershipPage() {
     }
 
     fetch(`${api.replace(/\/$/, "")}/v1/membership/verify/${token}`)
-      .then(response => response.ok ? response.json() : null)
-      .then(data => setResult(data))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => setResult(data))
       .catch(() => setResult(null))
       .finally(() => setLoading(false));
   }, [token]);
@@ -40,9 +39,7 @@ function VerifyMembershipPage() {
     <main className="membership-page" dir="rtl">
       <section className="membership-verify-panel">
         <div className="membership-verify-brand">DCL</div>
-        <span className="membership-eyebrow">
-          OFFICIAL CARD VERIFICATION
-        </span>
+        <span className="membership-eyebrow">OFFICIAL CARD VERIFICATION</span>
 
         <h1>التحقق من بطاقة العضوية</h1>
 
@@ -52,9 +49,7 @@ function VerifyMembershipPage() {
           <>
             <div className={result.is_valid ? "verify-state valid" : "verify-state invalid"}>
               {result.is_valid ? <CheckCircle2 /> : <ShieldAlert />}
-              <strong>
-                {result.is_valid ? "بطاقة صالحة" : "بطاقة غير سارية"}
-              </strong>
+              <strong>{result.is_valid ? "بطاقة صالحة" : "بطاقة غير سارية"}</strong>
             </div>
 
             <dl className="verify-details">
@@ -74,17 +69,13 @@ function VerifyMembershipPage() {
               </div>
               <div>
                 <dt>تاريخ الإصدار</dt>
-                <dd>
-                  {new Date(result.issued_at).toLocaleDateString("ar-IQ")}
-                </dd>
+                <dd>{new Date(result.issued_at).toLocaleDateString("ar-IQ")}</dd>
               </div>
 
               {result.expires_at && (
                 <div>
                   <dt>تاريخ الانتهاء</dt>
-                  <dd>
-                    {new Date(result.expires_at).toLocaleDateString("ar-IQ")}
-                  </dd>
+                  <dd>{new Date(result.expires_at).toLocaleDateString("ar-IQ")}</dd>
                 </div>
               )}
             </dl>
@@ -97,8 +88,7 @@ function VerifyMembershipPage() {
         )}
 
         <p className="membership-privacy-note">
-          تعرض هذه الصفحة بيانات تحقق محدودة فقط، ولا تعرض اسم العضو
-          أو رقم هاتفه أو وثائق هويته.
+          تعرض هذه الصفحة بيانات تحقق محدودة فقط، ولا تعرض اسم العضو أو رقم هاتفه أو وثائق هويته.
         </p>
       </section>
     </main>

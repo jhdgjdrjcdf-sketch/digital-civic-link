@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import LiveIdCapture from "./LiveIdCapture";
@@ -68,8 +67,7 @@ export default function MembershipForm() {
     let uploadedPath: string | null = null;
 
     try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
+      const { data: authData, error: authError } = await supabase.auth.getUser();
 
       if (authError || !authData.user) {
         throw new Error("يجب تسجيل الدخول قبل تقديم الطلب.");
@@ -78,47 +76,38 @@ export default function MembershipForm() {
       const userId = authData.user.id;
       const filePath = `${userId}/${crypto.randomUUID()}.jpg`;
 
-      const { data: uploaded, error: uploadError } =
-        await supabase.storage
-          .from("membership-id")
-          .upload(filePath, idPhoto, {
-            contentType: "image/jpeg",
-            upsert: false,
-          });
+      const { data: uploaded, error: uploadError } = await supabase.storage
+        .from("membership-id")
+        .upload(filePath, idPhoto, {
+          contentType: "image/jpeg",
+          upsert: false,
+        });
 
       if (uploadError) throw uploadError;
 
       uploadedPath = uploaded.path;
 
-      const { error: insertError } = await (supabase as any)
-        .from("membership_requests")
-        .insert({
-          applicant_id: userId,
-          full_name: fullName.trim(),
-          phone: `+964${phone}`,
-          governorate,
-          district,
-          education_level: education,
-          reason: reason.trim(),
-          id_photo_path: uploaded.path,
-          status: "pending",
-        });
+      const { error: insertError } = await supabase.from("membership_requests").insert({
+        applicant_id: userId,
+        full_name: fullName.trim(),
+        phone: `+964${phone}`,
+        governorate,
+        district,
+        education_level: education,
+        reason: reason.trim(),
+        id_photo_path: uploaded.path,
+        status: "pending",
+      });
 
       if (insertError) throw insertError;
 
       setSubmitted(true);
     } catch (err) {
       if (uploadedPath) {
-        await supabase.storage
-          .from("membership-id")
-          .remove([uploadedPath]);
+        await supabase.storage.from("membership-id").remove([uploadedPath]);
       }
 
-      setError(
-        err instanceof Error
-          ? err.message
-          : "حدث خطأ أثناء إرسال الطلب."
-      );
+      setError(err instanceof Error ? err.message : "حدث خطأ أثناء إرسال الطلب.");
     } finally {
       setLoading(false);
     }
@@ -128,12 +117,9 @@ export default function MembershipForm() {
     return (
       <div className="rounded-3xl border p-8 text-center space-y-4">
         <div className="text-4xl">✓</div>
-        <h2 className="text-2xl font-bold">
-          تم استلام طلبك بنجاح
-        </h2>
+        <h2 className="text-2xl font-bold">تم استلام طلبك بنجاح</h2>
         <p className="text-muted-foreground">
-          طلبك الآن قيد المراجعة من قبل الإدارة المختصة.
-          سيتم تحديث حالة الطلب بعد اتخاذ القرار.
+          طلبك الآن قيد المراجعة من قبل الإدارة المختصة. سيتم تحديث حالة الطلب بعد اتخاذ القرار.
         </p>
         <span className="inline-block rounded-full bg-yellow-500/10 px-4 py-2 text-yellow-700">
           قيد المراجعة
@@ -147,18 +133,15 @@ export default function MembershipForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-7" dir="rtl">
-
       <section className="space-y-4">
-        <h2 className="text-lg font-bold">
-          المعلومات الشخصية
-        </h2>
+        <h2 className="text-lg font-bold">المعلومات الشخصية</h2>
 
         <label className="block space-y-2">
           <span>الاسم الثلاثي *</span>
           <input
             className={inputClass}
             value={fullName}
-            onChange={e => setFullName(e.target.value)}
+            onChange={(e) => setFullName(e.target.value)}
             placeholder="الاسم الثلاثي"
             autoComplete="name"
             required
@@ -168,15 +151,11 @@ export default function MembershipForm() {
         <label className="block space-y-2">
           <span>رقم الهاتف *</span>
           <div className="flex gap-2">
-            <span className="rounded-xl border p-3 bg-muted">
-              +964
-            </span>
+            <span className="rounded-xl border p-3 bg-muted">+964</span>
             <input
               className={inputClass}
               value={phone}
-              onChange={e =>
-                setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
-              }
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
               placeholder="7XXXXXXXXX"
               inputMode="numeric"
               autoComplete="tel-national"
@@ -191,7 +170,7 @@ export default function MembershipForm() {
             <input
               className={inputClass}
               value={governorate}
-              onChange={e => setGovernorate(e.target.value)}
+              onChange={(e) => setGovernorate(e.target.value)}
               placeholder="المحافظة"
               required
             />
@@ -202,7 +181,7 @@ export default function MembershipForm() {
             <input
               className={inputClass}
               value={district}
-              onChange={e => setDistrict(e.target.value)}
+              onChange={(e) => setDistrict(e.target.value)}
               placeholder="القضاء"
               required
             />
@@ -211,18 +190,16 @@ export default function MembershipForm() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-bold">
-          التحصيل الدراسي
-        </h2>
+        <h2 className="text-lg font-bold">التحصيل الدراسي</h2>
 
         <select
           className={inputClass}
           value={education}
-          onChange={e => setEducation(e.target.value)}
+          onChange={(e) => setEducation(e.target.value)}
           required
         >
           <option value="">اختر التحصيل الدراسي</option>
-          {educationOptions.map(option => (
+          {educationOptions.map((option) => (
             <option key={option} value={option}>
               {option}
             </option>
@@ -231,35 +208,28 @@ export default function MembershipForm() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-bold">
-          طلب الانتماء
-        </h2>
+        <h2 className="text-lg font-bold">طلب الانتماء</h2>
 
         <label className="block space-y-2">
           <span>لماذا ترغب بالانضمام إلى التجمع؟ *</span>
           <textarea
             className={`${inputClass} min-h-32 resize-y`}
             value={reason}
-            onChange={e => setReason(e.target.value)}
+            onChange={(e) => setReason(e.target.value)}
             placeholder="اكتب نبذة عن دوافعك ورغبتك في المشاركة..."
             minLength={20}
             maxLength={2000}
             required
           />
-          <span className="text-xs text-muted-foreground">
-            {reason.length}/2000
-          </span>
+          <span className="text-xs text-muted-foreground">{reason.length}/2000</span>
         </label>
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-lg font-bold">
-          التحقق من الهوية
-        </h2>
+        <h2 className="text-lg font-bold">التحقق من الهوية</h2>
 
         <p className="text-sm text-muted-foreground">
-          تُستخدم صورة البطاقة للتحقق من الهوية فقط،
-          وتُتاح حصراً للمسؤولين المخولين.
+          تُستخدم صورة البطاقة للتحقق من الهوية فقط، وتُتاح حصراً للمسؤولين المخولين.
         </p>
 
         <LiveIdCapture onCapture={setIdPhoto} />
@@ -270,24 +240,21 @@ export default function MembershipForm() {
           <input
             type="checkbox"
             checked={adultConfirmed}
-            onChange={e => setAdultConfirmed(e.target.checked)}
+            onChange={(e) => setAdultConfirmed(e.target.checked)}
             className="mt-1"
           />
-          <span className="text-sm">
-            أؤكد أن عمري 18 عاماً أو أكثر.
-          </span>
+          <span className="text-sm">أؤكد أن عمري 18 عاماً أو أكثر.</span>
         </label>
 
         <label className="flex gap-3 items-start">
           <input
             type="checkbox"
             checked={privacyConsent}
-            onChange={e => setPrivacyConsent(e.target.checked)}
+            onChange={(e) => setPrivacyConsent(e.target.checked)}
             className="mt-1"
           />
           <span className="text-sm">
-            أوافق على سياسة الخصوصية ومعالجة بياناتي
-            لغرض مراجعة طلب الانتماء، وأعلم من يستطيع
+            أوافق على سياسة الخصوصية ومعالجة بياناتي لغرض مراجعة طلب الانتماء، وأعلم من يستطيع
             الاطلاع عليها ومدة الاحتفاظ بها.
           </span>
         </label>

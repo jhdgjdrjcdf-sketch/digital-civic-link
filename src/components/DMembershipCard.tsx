@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { Download, ShieldCheck, CreditCard } from "lucide-react";
@@ -34,10 +33,10 @@ export default function DigitalMembershipCard() {
         return;
       }
 
-      const { data, error: queryError } = await (supabase as unknown as { from: (t: string) => any })
+      const { data, error: queryError } = await supabase
         .from("membership_cards")
         .select(
-          "id, member_name, membership_number, verification_token, status, issued_at, expires_at"
+          "id, member_name, membership_number, verification_token, status, issued_at, expires_at",
         )
         .eq("applicant_id", auth.user.id)
         .order("issued_at", { ascending: false })
@@ -57,8 +56,7 @@ export default function DigitalMembershipCard() {
         return;
       }
 
-      const verificationUrl =
-        `${window.location.origin}/membership/verify/${data.verification_token}`;
+      const verificationUrl = `${window.location.origin}/membership/verify/${data.verification_token}`;
 
       const qrData = await QRCode.toDataURL(verificationUrl, {
         width: 240,
@@ -72,7 +70,7 @@ export default function DigitalMembershipCard() {
 
       if (!alive) return;
 
-      setCard(data as MembershipCardRecord);
+      setCard(data);
       setQr(qrData);
       setLoading(false);
     }
@@ -94,11 +92,7 @@ export default function DigitalMembershipCard() {
   };
 
   if (loading) {
-    return (
-      <div className="membership-panel animate-pulse">
-        جارٍ تحميل البطاقة...
-      </div>
-    );
+    return <div className="membership-panel animate-pulse">جارٍ تحميل البطاقة...</div>;
   }
 
   if (error) {
@@ -122,8 +116,7 @@ export default function DigitalMembershipCard() {
   }
 
   const active =
-    card.status === "active" &&
-    (!card.expires_at || new Date(card.expires_at) > new Date());
+    card.status === "active" && (!card.expires_at || new Date(card.expires_at) > new Date());
 
   return (
     <section className="membership-card-wrap" dir="rtl">
@@ -136,13 +129,9 @@ export default function DigitalMembershipCard() {
           </div>
 
           <div>
-            <p className="membership-card-kicker">
-              DIGITAL MEMBERSHIP
-            </p>
+            <p className="membership-card-kicker">DIGITAL MEMBERSHIP</p>
             <h2>بطاقة العضوية الرقمية</h2>
-            <p className="membership-card-org">
-              تجمع الفاو زاخو
-            </p>
+            <p className="membership-card-org">تجمع الفاو زاخو</p>
           </div>
 
           <span className="membership-card-mark">DCL</span>
@@ -150,14 +139,10 @@ export default function DigitalMembershipCard() {
 
         <div className="membership-card-main">
           <div>
-            <span className="membership-card-label">
-              اسم العضو
-            </span>
+            <span className="membership-card-label">اسم العضو</span>
             <h3>{card.member_name}</h3>
 
-            <span className="membership-card-label">
-              رقم العضوية
-            </span>
+            <span className="membership-card-label">رقم العضوية</span>
 
             <strong className="membership-number" dir="ltr">
               {card.membership_number}
@@ -165,45 +150,27 @@ export default function DigitalMembershipCard() {
           </div>
 
           <div className="membership-qr">
-            <img
-              src={qr}
-              alt="رمز QR للتحقق من البطاقة"
-            />
+            <img src={qr} alt="رمز QR للتحقق من البطاقة" />
             <small>امسح للتحقق</small>
           </div>
         </div>
 
         <div className="membership-card-bottom">
-          <span
-            className={
-              active
-                ? "membership-status active"
-                : "membership-status revoked"
-            }
-          >
+          <span className={active ? "membership-status active" : "membership-status revoked"}>
             {active ? "عضوية سارية" : "غير سارية"}
           </span>
 
-          <span>
-            تاريخ الإصدار:{" "}
-            {new Date(card.issued_at).toLocaleDateString("ar-IQ")}
-          </span>
+          <span>تاريخ الإصدار: {new Date(card.issued_at).toLocaleDateString("ar-IQ")}</span>
         </div>
       </article>
 
       <div className="membership-card-actions">
-        <button
-          type="button"
-          onClick={downloadQr}
-          className="membership-download"
-        >
+        <button type="button" onClick={downloadQr} className="membership-download">
           <Download size={17} />
           تنزيل رمز التحقق
         </button>
 
-        <p>
-          لا تشارك رمز QR مع الآخرين؛ فهو يتيح التحقق من حالة البطاقة.
-        </p>
+        <p>لا تشارك رمز QR مع الآخرين؛ فهو يتيح التحقق من حالة البطاقة.</p>
       </div>
     </section>
   );

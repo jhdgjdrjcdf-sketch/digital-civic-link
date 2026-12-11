@@ -35,15 +35,7 @@ async fn health() -> Json<Value> {
         "engine": "Rust"
     }))
 }
-
-
-.route(
-    "/v1/academy/mastery",
-    post(calculate_student_mastery),
-)
-
 async fn calculate_student_mastery(
-    headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let scores = payload
@@ -249,6 +241,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/health", get(health))
+        .route("/v1/academy/mastery", post(calculate_student_mastery))
         .route(
             "/v1/academy/rpc/{function}",
             post(academy_rpc),

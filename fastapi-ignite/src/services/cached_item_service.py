@@ -43,13 +43,15 @@ class CachedItemService:
             "id": str(item.id),
             "name": item.name,
             "description": item.description,
-            "status": item.status,
+            "is_active": item.is_active,
             "created_at": item.created_at.isoformat(),
             "updated_at": item.updated_at.isoformat() if item.updated_at else None,
         }
         
     @staticmethod
+    @invalidate_cache(key_pattern="items:*")
     @invalidate_cache(key_pattern="item:*")
+    @invalidate_cache(key_pattern="direct:item:*")
     async def update_item(
         db: AsyncSession,
         item_id: uuid.UUID,
@@ -107,7 +109,7 @@ class CachedItemService:
             "id": str(item.id),
             "name": item.name,
             "description": item.description,
-            "status": item.status,
+            "is_active": item.is_active,
             "created_at": item.created_at.isoformat(),
             "updated_at": item.updated_at.isoformat() if item.updated_at else None,
         }

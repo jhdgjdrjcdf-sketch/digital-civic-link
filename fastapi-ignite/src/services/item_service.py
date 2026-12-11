@@ -8,6 +8,7 @@ from typing import List, Optional, Union
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.cache import invalidate_cache
 from src.core.exceptions import ResourceNotFoundError
 from src.db.models.item import Item
 from src.schemas.item import ItemCreate, ItemUpdate
@@ -22,6 +23,9 @@ class ItemService:
     """
     
     @staticmethod
+    @invalidate_cache(key_pattern="items:*")
+    @invalidate_cache(key_pattern="item:*")
+    @invalidate_cache(key_pattern="direct:item:*")
     async def create_item(
         db: AsyncSession, item_data: ItemCreate
     ) -> Item:
@@ -74,6 +78,9 @@ class ItemService:
         return list(items)
     
     @staticmethod
+    @invalidate_cache(key_pattern="items:*")
+    @invalidate_cache(key_pattern="item:*")
+    @invalidate_cache(key_pattern="direct:item:*")
     async def update_item(
         db: AsyncSession, 
         item_id: uuid.UUID, 
@@ -107,6 +114,9 @@ class ItemService:
         return updated_item
     
     @staticmethod
+    @invalidate_cache(key_pattern="items:*")
+    @invalidate_cache(key_pattern="item:*")
+    @invalidate_cache(key_pattern="direct:item:*")
     async def delete_item(
         db: AsyncSession, 
         item_id: uuid.UUID

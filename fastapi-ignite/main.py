@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.v1.router import router as api_v1_router
 from src.core.config import settings
 from src.core.events import create_start_app_handler, create_stop_app_handler
+from src.core.exceptions import register_exception_handlers
 from src.core.logging import setup_logging
 
 
@@ -30,14 +31,12 @@ async def lifespan(app: FastAPI):
     
     # Run startup event handlers
     start_handler = create_start_app_handler()
-    await start_handler()
-    
-    # Yield control back to FastAPI
-    yield
-    
-    # Run shutdown event handlers
     stop_handler = create_stop_app_handler()
-    await stop_handler()
+    try:
+        await start_handler()
+        yield
+    finally:
+        await stop_handler()
 
 
 def create_application() -> FastAPI:
@@ -53,6 +52,7 @@ def create_application() -> FastAPI:
         openapi_url=f"{settings.API_PREFIX}/openapi.json",
         lifespan=lifespan,
     )
+    register_exception_handlers(application)
 
     # Set up CORS middleware
     application.add_middleware(

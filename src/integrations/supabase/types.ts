@@ -877,6 +877,109 @@ export type Database = {
           },
         ]
       }
+      membership_cards: {
+        Row: {
+          applicant_id: string
+          created_at: string
+          expires_at: string | null
+          id: string
+          issued_at: string
+          issued_by: string | null
+          member_name: string
+          membership_number: string
+          membership_request_id: string
+          revoked_at: string | null
+          status: "active" | "revoked"
+          verification_token: string
+        }
+        ComputedFields: never
+        Insert: {
+          applicant_id: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          member_name: string
+          membership_number: string
+          membership_request_id: string
+          revoked_at?: string | null
+          status?: "active" | "revoked"
+          verification_token?: string
+        }
+        Update: {
+          applicant_id?: string
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          member_name?: string
+          membership_number?: string
+          membership_request_id?: string
+          revoked_at?: string | null
+          status?: "active" | "revoked"
+          verification_token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "membership_cards_membership_request_id_fkey"
+            columns: ["membership_request_id"]
+            isOneToOne: true
+            referencedRelation: "membership_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      membership_requests: {
+        Row: {
+          applicant_id: string
+          created_at: string
+          district: string
+          education_level: string
+          full_name: string
+          governorate: string
+          id: string
+          id_photo_path: string
+          reason: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: "pending" | "approved" | "rejected"
+          phone: string
+        }
+        ComputedFields: never
+        Insert: {
+          applicant_id: string
+          created_at?: string
+          district: string
+          education_level: string
+          full_name: string
+          governorate: string
+          id?: string
+          id_photo_path: string
+          reason: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: "pending" | "approved" | "rejected"
+          phone: string
+        }
+        Update: {
+          applicant_id?: string
+          created_at?: string
+          district?: string
+          education_level?: string
+          full_name?: string
+          governorate?: string
+          id?: string
+          id_photo_path?: string
+          reason?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: "pending" | "approved" | "rejected"
+          phone?: string
+        }
+        Relationships: []
+      }
       meeting_participants: {
         Row: {
           display_name: string
@@ -1397,6 +1500,7 @@ export type Database = {
           passed: boolean
           quiz_id: string
           score: number
+          submission_key: string | null
           user_id: string
         }
         ComputedFields: never
@@ -1406,6 +1510,7 @@ export type Database = {
           passed: boolean
           quiz_id: string
           score: number
+          submission_key?: string | null
           user_id: string
         }
         Update: {
@@ -1414,6 +1519,7 @@ export type Database = {
           passed?: boolean
           quiz_id?: string
           score?: number
+          submission_key?: string | null
           user_id?: string
         }
         Relationships: [
@@ -1680,6 +1786,15 @@ export type Database = {
       enroll_course: { Args: { _course_id: string }; Returns: string }
       finalize_course: { Args: { _course_id: string }; Returns: Json }
       get_quiz: { Args: { _quiz_id: string }; Returns: Json }
+      record_quiz_attempt_from_engine: {
+        Args: {
+          _quiz_id: string
+          _score: number
+          _submission_key: string
+          _user_id: string
+        }
+        Returns: Json
+      }
       grade_assignment: {
         Args: {
           _feedback: string
@@ -1753,6 +1868,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      revoke_membership_card: {
+        Args: { p_card_id: string }
+        Returns: boolean
+      }
       save_lesson_playback: {
         Args: {
           _duration_seconds: number
@@ -1769,6 +1888,16 @@ export type Database = {
       start_meeting: { Args: { _meeting_id: string }; Returns: undefined }
       submit_quiz: { Args: { _answers: Json; _quiz_id: string }; Returns: Json }
       verify_certificate: { Args: { _serial: string }; Returns: Json }
+      verify_membership_card: {
+        Args: { p_token: string }
+        Returns: {
+          expires_at: string | null
+          is_valid: boolean
+          issued_at: string
+          membership_number: string
+          status: string
+        }[]
+      }
       write_audit: {
         Args: { _action: string; _entity: string; _entity_id: string }
         Returns: undefined
