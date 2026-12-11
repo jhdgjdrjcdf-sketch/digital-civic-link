@@ -13,7 +13,7 @@ public sealed class ExhibitRepository(IWebHostEnvironment environment, IMemoryCa
         if (cache.TryGetValue(CacheKey, out IReadOnlyList<Exhibit>? cached) && cached is not null)
             return cached;
 
-        var path = Path.Combine(environment.ContentRootPath, "Data", "exhibits.json");
+        var path = Path.Combine(environment.ContentRootPath, "data", "exhibits.json");
         if (!File.Exists(path))
         {
             logger.LogWarning("Museum exhibit data file is missing at {Path}", path);
@@ -38,5 +38,27 @@ public sealed class ExhibitRepository(IWebHostEnvironment environment, IMemoryCa
     private static bool IsValid(Exhibit item) =>
         !string.IsNullOrWhiteSpace(item.Id) && item.Id.Length <= 80 &&
         !string.IsNullOrWhiteSpace(item.Title) && item.Title.Length <= 160 &&
-        item.Impact.Length <= 30 && item.Documents.Length <= 100;
+        item.Impact is not null && item.Impact.Length <= 30 &&
+        item.Documents is not null && item.Documents.Length <= 100 &&
+        item.Documents.All(IsSafeDocument) &&
+        item.Position is not null && item.Position.Length == 3 &&
+        item.Position.All(double.IsFinite);
+
+    private static bool IsSafeDocument(ExhibitDocument? document)
+    {
+        if (document is null ||
+            string.IsNullOrWhiteSpace(document.Label) ||
+            document.Label.Length > 200 ||
+            string.IsNullOrWhiteSpace(document.Url) ||
+            document.Url.Length > 2_048)
+            return false;
+
+        if (Uri.TryCreate(document.Url, UriKind.Absolute, out var absoluteUri))
+            return absoluteUri.Scheme == Uri.UriSchemeHttp ||
+                   absoluteUri.Scheme == Uri.UriSchemeHttps;
+
+        return Uri.TryCreate(document.Url, UriKind.Relative, out _) &&
+               !document.Url.StartsWith("//", StringComparison.Ordinal) &&
+               !document.Url.Contains('\\');
+    }
 }

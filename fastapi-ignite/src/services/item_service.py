@@ -3,7 +3,7 @@ Service layer for Item operations
 """
 import logging
 import uuid
-from typing import List, Optional, Union
+from typing import List
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,9 +69,13 @@ class ItemService:
         query = select(Item)
         
         if active_only:
-            query = query.where(Item.is_active == True)
+            query = query.where(Item.is_active.is_(True))
         
-        query = query.offset(skip).limit(limit).order_by(Item.created_at.desc())
+        query = (
+            query.order_by(Item.created_at.desc(), Item.id)
+            .offset(skip)
+            .limit(limit)
+        )
         result = await db.execute(query)
         items = result.scalars().all()
         
@@ -93,7 +97,11 @@ class ItemService:
         item = await ItemService.get_item(db, item_id)
         
         # Filter out None values
-        update_data = {k: v for k, v in item_data.model_dump().items() if v is not None}
+        update_data = {
+            key: value
+            for key, value in item_data.model_dump(exclude_unset=True).items()
+            if value is not None
+        }
         
         if not update_data:
             # No updates to apply
@@ -142,14 +150,24 @@ class ItemService:
         """
         Search items by name or description
         """
-        search_pattern = f"%{search_term}%"
+        normalized_term = search_term.strip()
+        if not normalized_term:
+            return []
+
+        escaped_term = (
+            normalized_term.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        search_pattern = f"%{escaped_term}%"
         
         query = (
             select(Item)
             .where(
-                (Item.name.ilike(search_pattern)) | 
-                (Item.description.ilike(search_pattern))
+                (Item.name.ilike(search_pattern, escape="\\"))
+                | (Item.description.ilike(search_pattern, escape="\\"))
             )
+            .order_by(Item.created_at.desc(), Item.id)
             .offset(skip)
             .limit(limit)
         )

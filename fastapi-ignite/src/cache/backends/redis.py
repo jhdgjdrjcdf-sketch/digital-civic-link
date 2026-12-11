@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from src.cache.backends.base import CacheBackend
 from src.core.config import settings
+from src.core.exceptions import CacheError
 
 
 logger = logging.getLogger(__name__)
@@ -49,8 +50,8 @@ class RedisBackend(CacheBackend):
         try:
             client = await self._get_conn()
             return await client.get(key)
-        except Exception as e:
-            logger.error(f"Redis GET error: {str(e)}")
+        except Exception:
+            logger.error("Redis GET failed")
             return None
     
     async def set(self, key: str, value: str, ex: Optional[int] = None) -> bool:
@@ -58,8 +59,8 @@ class RedisBackend(CacheBackend):
         try:
             client = await self._get_conn()
             return await client.set(key, value, ex=ex)
-        except Exception as e:
-            logger.error(f"Redis SET error: {str(e)}")
+        except Exception:
+            logger.error("Redis SET failed")
             return False
     
     async def delete(self, *keys: str) -> int:
@@ -70,8 +71,8 @@ class RedisBackend(CacheBackend):
         try:
             client = await self._get_conn()
             return await client.delete(*keys)
-        except Exception as e:
-            logger.error(f"Redis DELETE error: {str(e)}")
+        except Exception:
+            logger.error("Redis DELETE failed")
             return 0
     
     async def scan(self, cursor: Any, match: str, count: int) -> tuple[Any, List[str]]:
@@ -80,8 +81,8 @@ class RedisBackend(CacheBackend):
             client = await self._get_conn()
             return await client.scan(cursor=cursor, match=match, count=count)
         except Exception as e:
-            logger.error(f"Redis SCAN error: {str(e)}")
-            return cursor, []
+            logger.error("Redis SCAN failed")
+            raise CacheError("Redis scan failed") from e
     
     async def flush(self) -> bool:
         """Clear all cached data in Redis"""
@@ -89,6 +90,6 @@ class RedisBackend(CacheBackend):
             client = await self._get_conn()
             await client.flushdb()
             return True
-        except Exception as e:
-            logger.error(f"Redis FLUSHDB error: {str(e)}")
+        except Exception:
+            logger.error("Redis FLUSHDB failed")
             return False

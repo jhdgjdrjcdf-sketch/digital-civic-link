@@ -6,6 +6,7 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional, Union, Any
+from dotenv import dotenv_values
 
 from pydantic import Field, PostgresDsn, RedisDsn, model_validator, BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Get the project root directory
 ROOT_DIR = Path(__file__).parent.parent.parent
 ENV_FILE = ROOT_DIR / ".env"
+
+
+def _environment_values() -> Dict[str, Optional[str]]:
+    return dotenv_values(ENV_FILE) if ENV_FILE.is_file() else {}
+
+
+def _configured_value(
+    name: str, env_file_values: Dict[str, Optional[str]]
+) -> Optional[str]:
+    return os.environ.get(name, env_file_values.get(name))
 
 
 class GeneralSettings(BaseModel):
@@ -25,17 +36,19 @@ class GeneralSettings(BaseModel):
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "GeneralSettings":
-        if "DEBUG" in os.environ:
-            debug_val = os.environ["DEBUG"].lower()
-            self.debug = debug_val == "true"
-        if "LOG_LEVEL" in os.environ:
-            self.log_level = os.environ["LOG_LEVEL"]
-        if "PROJECT_NAME" in os.environ:
-            self.project_name = os.environ["PROJECT_NAME"]
-        if "PROJECT_DESCRIPTION" in os.environ:
-            self.project_description = os.environ["PROJECT_DESCRIPTION"]
-        if "VERSION" in os.environ:
-            self.version = os.environ["VERSION"]
+        env_file_values = _environment_values()
+        debug_value = _configured_value("DEBUG", env_file_values)
+        if debug_value is not None:
+            self.debug = debug_value.lower() == "true"
+        for field_name, environment_name in (
+            ("log_level", "LOG_LEVEL"),
+            ("project_name", "PROJECT_NAME"),
+            ("project_description", "PROJECT_DESCRIPTION"),
+            ("version", "VERSION"),
+        ):
+            configured_value = _configured_value(environment_name, env_file_values)
+            if configured_value is not None:
+                setattr(self, field_name, configured_value)
         return self
 
 
@@ -47,28 +60,53 @@ class ApiSettings(BaseModel):
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "ApiSettings":
-        if "API_PREFIX" in os.environ:
-            self.prefix = os.environ["API_PREFIX"]
-        if "HOST" in os.environ:
-            self.host = os.environ["HOST"]
-        if "PORT" in os.environ:
-            self.port = int(os.environ["PORT"])
+        env_file_values = _environment_values()
+        prefix = _configured_value("API_PREFIX", env_file_values)
+        host = _configured_value("HOST", env_file_values)
+        port = _configured_value("PORT", env_file_values)
+        if prefix is not None:
+            self.prefix = prefix
+        if host is not None:
+            self.host = host
+        if port is not None:
+            self.port = int(port)
         return self
 
 
 class CorsSettings(BaseModel):
-    origins: List[str] = ["*"]
+    origins: List[str] = ["http://localhost:3000", "http://localhost:5173"]
     
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "CorsSettings":
-        if "CORS_ORIGINS" in os.environ:
+        env_file_values = _environment_values()
+        raw_origins = _configured_value("CORS_ORIGINS", env_file_values)
+
+        if raw_origins is not None:
             import json
             try:
-                self.origins = json.loads(os.environ["CORS_ORIGINS"])
+                parsed_origins = json.loads(raw_origins)
             except json.JSONDecodeError:
-                # Fallback to a single origin if not valid JSON
-                self.origins = [os.environ["CORS_ORIGINS"]]
+                if raw_origins.lstrip().startswith("["):
+                    raise ValueError("CORS_ORIGINS must be a JSON list or comma-separated origins")
+                parsed_origins = raw_origins.split(",")
+
+            if isinstance(parsed_origins, str):
+                parsed_origins = [parsed_origins]
+            if not isinstance(parsed_origins, list) or not all(
+                isinstance(origin, str) for origin in parsed_origins
+            ):
+                raise ValueError("CORS_ORIGINS must contain a list of origin strings")
+
+            self.origins = [origin.strip().rstrip("/") for origin in parsed_origins if origin.strip()]
+        elif os.environ.get("ENV", env_file_values.get("ENV", "development")).lower() in {
+            "prod",
+            "production",
+        }:
+            self.origins = []
+
+        if "*" in self.origins:
+            raise ValueError("Wildcard CORS origins are not allowed")
         return self
 
 
@@ -76,46 +114,54 @@ class DatabaseSettings(BaseModel):
     host: str = "localhost"
     port: int = 5432
     user: str = "postgres"
-    password: str = "postgres"
+    password: str = ""
     database: str = "app_db"
     
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "DatabaseSettings":
-        # Check for environment variable overrides
-        env_prefix = "POSTGRES_"
-        if os.environ.get(f"{env_prefix}USER"):
-            self.user = os.environ[f"{env_prefix}USER"]
-        if os.environ.get(f"{env_prefix}PASSWORD"):
-            self.password = os.environ[f"{env_prefix}PASSWORD"]
-        if os.environ.get(f"{env_prefix}DB"):
-            self.database = os.environ[f"{env_prefix}DB"]
-        if os.environ.get(f"{env_prefix}HOST"):
-            self.host = os.environ[f"{env_prefix}HOST"]
-        if os.environ.get(f"{env_prefix}PORT"):
-            self.port = int(os.environ[f"{env_prefix}PORT"])
-        
+        env_file_values = _environment_values()
+        for field_name, environment_name in (
+            ("user", "POSTGRES_USER"),
+            ("password", "POSTGRES_PASSWORD"),
+            ("database", "POSTGRES_DB"),
+            ("host", "POSTGRES_HOST"),
+        ):
+            configured_value = _configured_value(environment_name, env_file_values)
+            if configured_value is not None and (
+                field_name == "password" or configured_value
+            ):
+                setattr(self, field_name, configured_value)
+        port = _configured_value("POSTGRES_PORT", env_file_values)
+        if port:
+            self.port = int(port)
+
         return self
 
 
 class RedisSettings(BaseModel):
     host: str = "localhost"
-    port: int = 6300
+    port: int = 6379
     password: str = ""
     db: int = 0
     
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "RedisSettings":
-        # Check for environment variable override
-        if os.environ.get("REDIS_HOST"):
-            self.host = os.environ["REDIS_HOST"]
-        if os.environ.get("REDIS_PASSWORD") is not None:  # Allow empty string
-            self.password = os.environ["REDIS_PASSWORD"]
-        if os.environ.get("REDIS_PORT"):
-            self.port = int(os.environ["REDIS_PORT"])
-        if os.environ.get("REDIS_DB"):
-            self.db = int(os.environ["REDIS_DB"])
+        env_file_values = _environment_values()
+        host = _configured_value("REDIS_HOST", env_file_values)
+        password = _configured_value("REDIS_PASSWORD", env_file_values)
+        port = _configured_value("REDIS_PORT", env_file_values)
+        database = _configured_value("REDIS_DB", env_file_values)
+
+        if host:
+            self.host = host
+        if password is not None:
+            self.password = password
+        if port:
+            self.port = int(port)
+        if database:
+            self.db = int(database)
         return self
 
 
@@ -127,12 +173,16 @@ class DramatiqSettings(BaseModel):
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "DramatiqSettings":
-        if os.environ.get("DRAMATIQ_BROKER"):
-            self.broker = os.environ["DRAMATIQ_BROKER"]
-        if os.environ.get("DRAMATIQ_PROCESSES"):
-            self.processes = int(os.environ["DRAMATIQ_PROCESSES"])
-        if os.environ.get("DRAMATIQ_THREADS"):
-            self.threads = int(os.environ["DRAMATIQ_THREADS"])
+        env_file_values = _environment_values()
+        broker = _configured_value("DRAMATIQ_BROKER", env_file_values)
+        processes = _configured_value("DRAMATIQ_PROCESSES", env_file_values)
+        threads = _configured_value("DRAMATIQ_THREADS", env_file_values)
+        if broker:
+            self.broker = broker
+        if processes:
+            self.processes = int(processes)
+        if threads:
+            self.threads = int(threads)
         return self
 
 
@@ -144,23 +194,37 @@ class CacheSettings(BaseModel):
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "CacheSettings":
-        if os.environ.get("CACHE_BACKEND_TYPE"):
-            self.backend_type = os.environ["CACHE_BACKEND_TYPE"]
-        if os.environ.get("CACHE_TTL_SECONDS"):
-            self.ttl_seconds = int(os.environ["CACHE_TTL_SECONDS"])
-        if os.environ.get("CACHE_FILE_PATH"):
-            self.file_path = os.environ["CACHE_FILE_PATH"]
+        env_file_values = _environment_values()
+        backend_type = _configured_value("CACHE_BACKEND_TYPE", env_file_values)
+        ttl_seconds = _configured_value("CACHE_TTL_SECONDS", env_file_values)
+        file_path = _configured_value("CACHE_FILE_PATH", env_file_values)
+        if backend_type:
+            self.backend_type = backend_type
+        if ttl_seconds:
+            self.ttl_seconds = int(ttl_seconds)
+        if file_path:
+            self.file_path = file_path
         return self
 
 
 class SchedulerSettings(BaseModel):
     enabled: bool = True  # Whether to enable the APScheduler
+    placeholders_enabled: bool = False
     
     # Override from environment variables
     @model_validator(mode='after')
     def override_from_env(self) -> "SchedulerSettings":
-        if os.environ.get("SCHEDULER_ENABLED"):
-            self.enabled = os.environ.get("SCHEDULER_ENABLED").lower() == "true"
+        env_file_values = _environment_values()
+        scheduler_enabled = _configured_value("SCHEDULER_ENABLED", env_file_values)
+        placeholders_enabled = _configured_value(
+            "SCHEDULED_PLACEHOLDERS_ENABLED", env_file_values
+        )
+        if scheduler_enabled:
+            self.enabled = scheduler_enabled.lower() == "true"
+        if placeholders_enabled:
+            self.placeholders_enabled = (
+                placeholders_enabled.lower() == "true"
+            )
         return self
 
 
@@ -178,16 +242,21 @@ class Settings(BaseSettings):
     
     # Environment setting
     ENV: str = Field("development", description="Environment name")
+    API_KEY: Optional[str] = Field(
+        default=None,
+        repr=False,
+        description="Shared secret authorizing privileged API operations",
+    )
     
     # Nested settings models
-    general: GeneralSettings = GeneralSettings()
-    api: ApiSettings = ApiSettings()
-    cors: CorsSettings = CorsSettings()
-    database: DatabaseSettings = DatabaseSettings()
-    redis: RedisSettings = RedisSettings()
-    dramatiq: DramatiqSettings = DramatiqSettings()
-    cache: CacheSettings = CacheSettings()
-    scheduler: SchedulerSettings = SchedulerSettings()
+    general: GeneralSettings = Field(default_factory=GeneralSettings)
+    api: ApiSettings = Field(default_factory=ApiSettings)
+    cors: CorsSettings = Field(default_factory=CorsSettings)
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    redis: RedisSettings = Field(default_factory=RedisSettings)
+    dramatiq: DramatiqSettings = Field(default_factory=DramatiqSettings)
+    cache: CacheSettings = Field(default_factory=CacheSettings)
+    scheduler: SchedulerSettings = Field(default_factory=SchedulerSettings)
     
     # Computed properties
     DATABASE_URI: Optional[PostgresDsn] = None
@@ -311,6 +380,10 @@ class Settings(BaseSettings):
     @property
     def SCHEDULER_ENABLED(self) -> bool:
         return self.scheduler.enabled
+
+    @property
+    def SCHEDULED_PLACEHOLDERS_ENABLED(self) -> bool:
+        return self.scheduler.placeholders_enabled
 
     @property
     def CACHE_TTL_SECONDS(self) -> int:

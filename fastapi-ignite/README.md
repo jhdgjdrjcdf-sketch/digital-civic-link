@@ -11,7 +11,7 @@
    <h2 align="center">FastAPI-Ignite Boilerplate </h2>
 </p>
 
-**FastAPI-Ignite** Boilerplate is a production-ready FastAPI boilerplate application with a comprehensive set of features for modern web backend development.
+**FastAPI-Ignite** Boilerplate is a FastAPI backend starter with async database access, caching, background-task scaffolding, and API versioning.
 
 ## Core Technologies
 
@@ -52,6 +52,9 @@
    # Copy the example .env file and edit with your configuration
    cp .env.example .env
    ```
+   Set non-empty, unique values for `API_KEY` and `POSTGRES_PASSWORD` before
+   starting the services. Compose connects its API, worker, and scheduler to
+   Redis on `redis:6379`; host-run processes can use `localhost:6300`.
 
 ### Start with Docker:
    ```bash
@@ -107,9 +110,19 @@
    - Swagger UI: http://localhost:8000/api/docs
    - ReDoc: http://localhost:8000/api/redoc
 
+The versioned API is available under `/api/v1` (for example, `/api/v1/items/`).
+The prior unversioned `/api` routes remain available for compatibility. Set a
+unique `API_KEY` in `.env`; create, update, delete, and cache-clearing requests
+must send it as the `X-API-Key` header.
+
 ## Development
 
-See [DEVELOPER GUIDE](DEVELOPER-GUIDE.md) for detailed development information.
+See [DEVELOPER GUIDE](developer-guide.md) for detailed development information.
+
+Database-backed tests are skipped unless `TEST_DATABASE_URL` explicitly targets
+a PostgreSQL database on loopback with a test-prefixed or test-suffixed name, for example
+`postgresql+asyncpg://test_user:test_password@127.0.0.1:5432/fastapi_ignite_test`.
+Never point this variable at a production or shared database.
 
 ## License
 

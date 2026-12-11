@@ -6,16 +6,15 @@ import hashlib
 import inspect
 import json
 import logging
-from typing import Any, Callable, Dict, Optional, Tuple, Type, Union
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from fastapi import Depends, Request
+from fastapi import Request
 from fastapi.encoders import jsonable_encoder
 
 from src.cache.backends.base import CacheBackend
 from src.cache.backends.factory import get_cache_backend
-from src.cache.dependencies import get_cache
+from src.cache.backends.base import scan_all_keys
 from src.core.config import settings
-from src.core.exceptions import CacheError
 
 
 logger = logging.getLogger(__name__)
@@ -30,10 +29,10 @@ def _get_cache_key(
     Generate a cache key from function name and arguments
     """
     # Create a deterministic string representation of args and kwargs
-    args_str = json.dumps(args_dict, sort_keys=True, default=str)
+    args_str = json.dumps(jsonable_encoder(args_dict), sort_keys=True)
     
     # Create a hash of the arguments to keep key length reasonable
-    args_hash = hashlib.md5(args_str.encode()).hexdigest()
+    args_hash = hashlib.sha256(args_str.encode()).hexdigest()
     
     # Combine function name and args hash into a key
     return f"{prefix}:{func_name}:{args_hash}"
@@ -61,11 +60,13 @@ def cached(
         
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            try:
-                cache_backend = kwargs.get("cache") or get_cache_backend()
-            except Exception as e:
-                logger.error(f"Cache error: {str(e)}")
-                return await func(*args, **kwargs)
+            cache_backend = kwargs.pop("cache", None)
+            if cache_backend is None:
+                try:
+                    cache_backend = get_cache_backend()
+                except Exception:
+                    logger.warning("Cache backend unavailable; bypassing cache")
+                    return await func(*args, **kwargs)
 
             # Build a dictionary of all arguments with their parameter names
             bound_args = sig.bind(*args, **kwargs)
@@ -85,22 +86,29 @@ def cached(
 
                 cached_value = await cache_backend.get(cache_key)
                 if cached_value is not None:
-                    return json.loads(cached_value)
-            except Exception as e:
-                logger.error(f"Cache error: {str(e)}")
+                    try:
+                        return json.loads(cached_value)
+                    except (TypeError, ValueError):
+                        logger.warning("Ignoring invalid serialized cache value")
+            except Exception:
+                logger.warning("Cache read failed; bypassing cache")
                 return await func(*args, **kwargs)
 
             result = await func(*args, **kwargs)
 
             try:
-                actual_ttl = ttl if ttl is not None else settings.CACHE_TTL_SECONDS
                 serialized = json.dumps(jsonable_encoder(result))
+            except (TypeError, ValueError, OverflowError):
+                logger.debug("Result is not cache-serializable; bypassing cache")
+                return result
+
+            actual_ttl = ttl if ttl is not None else settings.CACHE_TTL_SECONDS
+            try:
                 await cache_backend.set(cache_key, serialized, ex=actual_ttl)
-            except Exception as e:
-                logger.error(f"Cache error: {str(e)}")
+            except Exception:
+                logger.warning("Cache write failed")
 
             return result
-
         return wrapper
     return decorator
 
@@ -117,36 +125,25 @@ def invalidate_cache(
     def decorator(func):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            # Get cache backend
-            cache_backend = get_cache_backend()
-            
+            cache_backend = kwargs.pop("cache", None)
+            if cache_backend is None:
+                try:
+                    cache_backend = get_cache_backend()
+                except Exception:
+                    logger.warning("Cache backend unavailable; skipping invalidation")
+                    return await func(*args, **kwargs)
             # Call the original function first
             result = await func(*args, **kwargs)
             
             # Invalidate matching cache keys
             try:
-                # Scan for keys matching the pattern
-                cursor = "0"
+                keys = await scan_all_keys(cache_backend, key_pattern, 100)
                 deleted_count = 0
-                
-                while cursor:
-                    cursor, keys = await cache_backend.scan(
-                        cursor=cursor, 
-                        match=key_pattern,
-                        count=100
-                    )
-                    
-                    if keys:
-                        deleted_count += await cache_backend.delete(*keys)
-                        logger.debug(f"Invalidated {len(keys)} cache keys")
-                    
-                    # Stop if we've completed the scan
-                    if cursor == "0":
-                        break
-                
+                for offset in range(0, len(keys), 100):
+                    deleted_count += await cache_backend.delete(*keys[offset:offset + 100])
                 logger.info(f"Invalidated {deleted_count} cache keys matching '{key_pattern}'")
-            except Exception as e:
-                logger.error(f"Cache invalidation error: {str(e)}")
+            except Exception:
+                logger.warning("Cache invalidation failed")
                 
             return result
         

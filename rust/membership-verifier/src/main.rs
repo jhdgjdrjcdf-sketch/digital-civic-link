@@ -9,10 +9,7 @@ use reqwest::Client;
 use serde::Serialize;
 use serde_json::Value;
 use std::env;
-use tower_http::{
-    cors::CorsLayer,
-    trace::TraceLayer,
-};
+use tower_http::cors::CorsLayer;
 
 #[derive(Clone)]
 struct AppState {
@@ -159,8 +156,7 @@ async fn main() {
         .route("/health", get(health))
         .route("/v1/membership/verify/:token", get(verify_card))
         .with_state(state)
-        .layer(cors)
-        .layer(TraceLayer::new_for_http());
+        .layer(cors);
 
     let address = format!("{}:{}", host, port);
 

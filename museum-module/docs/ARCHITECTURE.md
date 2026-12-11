@@ -16,3 +16,8 @@ Content preparation pipeline (outside the request path):
 ```
 
 Native tools are intentionally kept out of the browser request path. This prevents the website from depending on a native runtime being installed on a visitor's device. The Kotlin worker is an offline archive utility, not a second web server.
+
+The Museum API exposes `GET /api/museum/exhibits` and
+`GET /api/museum/exhibits/{id}` from `backend-dotnet/data/exhibits.json`.
+Configure the comma-separated `FRONTEND_ORIGINS` setting for deployed frontend
+origins; localhost ports 3000 and 5173 are used only when it is unset.

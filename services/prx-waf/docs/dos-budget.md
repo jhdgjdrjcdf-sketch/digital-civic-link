@@ -1,0 +1,1297 @@
+# DoS budget
+
+Every bounded resource in prx-waf, what its bound is, and — the part that
+actually matters — **what happens when an attacker reaches it**.
+
+This document is written for the person who has to put prx-waf in front of
+production traffic and answer "which dimension can someone hurt us on". It is
+not a tuning guide. A limit that rejects is a limit an attacker can use to deny
+service to legitimate users; a limit that skips is a limit an attacker can use
+to walk past detection. Both are listed, and which one a given limit is, is
+stated for every entry.
+
+Values are read from the source at the tree this document ships in. Where a
+value is hardcoded, changing it requires a rebuild — that is called out,
+because "just raise the limit" is not available to an operator for most of the
+list below.
+
+---
+
+## How to read this
+
+Every limit has an **exceed behaviour**, and there are only five in this
+codebase. The whole document is easier once these are named:
+
+| Behaviour | Meaning | Who it hurts |
+|---|---|---|
+| **reject** | the request is refused with a status code | availability — an attacker who can trip it denies service to that request only |
+| **truncate** | the input is cut and inspection continues on the prefix | detection — an attacker hides payload past the cut |
+| **skip** | the check does not run at all; the request proceeds uninspected by *that* check | detection — strictly worse than truncate, because zero bytes are examined |
+| **degrade** | like skip, but the miss is recorded on the verdict (`degraded`) | detection, but observably |
+| **drop+count** | a background record is discarded and a counter is incremented | observability — the request itself is unaffected |
+
+Two things follow that are worth internalising before the tables:
+
+* **Only three limits in the entire request path reject.** Everything else is
+  truncate, skip or degrade. prx-waf is overwhelmingly fail-open by
+  construction: it prefers to deliver an uninspected request over dropping a
+  legitimate one. That is a defensible product decision, but it means most of
+  the limits below are **detection-bypass budgets, not availability budgets** —
+  the number tells an attacker how much payload to put past the cut.
+* **Two groups of limits are configurable from `configs/default.toml`**: the
+  Lane 2 work budget (§2.1) and the Lane 1 body budget (§2.2). Both bind out of
+  the box. A third small group is env-var only. Everything else needs a
+  recompile.
+
+---
+
+## 1. Request-path size and count limits
+
+### 1.1 The three limits that reject
+
+These are the only places a client can be refused for a resource reason.
+
+| Limit | Value | Response | Where | Tunable |
+|---|---|---|---|---|
+| `MAX_HEADER_VALUES_PER_NAME` | 64 lines of one header name | **431** | `crates/gateway/src/context.rs:29` | no (rebuild) |
+| `MAX_FOLDED_HEADER_BYTES` | 32 KiB folded per header name | **431** | `crates/gateway/src/context.rs:36` | no (rebuild) |
+| `MAX_INSPECTED_BODY_BYTES` | 10 MiB request body | **413** | `crates/gateway/src/context.rs:149` | env `PRXWAF_BODY_INSPECT_MAX_BYTES` |
+| `MAX_H3_REQUEST_BODY` | 10 MiB (HTTP/3 buffer) | **413** | `crates/gateway/src/http3.rs:41` | no (rebuild) |
+
+The header limits reject rather than truncate deliberately: a truncated header
+fold *is* a bypass, so refusing is the only safe answer
+(`crates/gateway/src/context.rs:24-28`). Note the asymmetry — the **response**
+side applies the same two constants but never refuses anything
+(`crates/gateway/src/response.rs:323-331`); an oversized response header set is
+simply delivered with the fold cut short.
+
+The 10 MiB body ceiling is the one limit whose exceed behaviour an operator can
+**invert**:
+
+```
+PRXWAF_BODY_INSPECT_OVERFLOW=reject   # default — 413, fail-closed
+PRXWAF_BODY_INSPECT_OVERFLOW=log      # warn once, forward the rest UNINSPECTED
+```
+
+`log` is fail-open and exists for deployments that must accept bulk uploads.
+If you set it, you have accepted that anything past 10 MiB is not scanned. The
+switch emits one `warn!` per affected request
+(`crates/gateway/src/proxy.rs:663-675`) and **no counter** — you cannot alert on
+how often it fires.
+
+`PRXWAF_BODY_INSPECT_MAX_BYTES=0` means *unlimited*, not *zero*
+(`crates/gateway/src/context.rs:341`). The same is true of
+`PRXWAF_RESPONSE_INSPECT_MAX_BYTES` (`crates/gateway/src/response.rs:465`).
+Setting either to `0` removes the bound entirely. This is a foot-gun worth
+knowing about before someone "disables" a limit by zeroing it.
+
+### 1.2 Body inspection windows
+
+| Constant | Value | Where |
+|---|---|---|
+| `BODY_PREVIEW_LIMIT` (request window) | 64 KiB | `crates/gateway/src/context.rs:136` |
+| `BODY_WINDOW_OVERLAP` | 4 KiB | `crates/gateway/src/context.rs:143` |
+| `MAX_INSPECTED_RESPONSE_BYTES` | 512 KiB | `crates/gateway/src/response.rs:85` |
+| `RESPONSE_WINDOW_BYTES` | 64 KiB | `crates/gateway/src/response.rs:66` |
+| `RESPONSE_WINDOW_OVERLAP` | 4 KiB | `crates/gateway/src/response.rs:73` |
+| `RESPONSE_FLUSH_AFTER` | 100 ms | `crates/gateway/src/response.rs:95` |
+
+The window is a **peak-memory bound, not a coverage bound**: the body is
+scanned window by window up to the total ceiling, with 4 KiB of the previous
+window replayed so a signature straddling a boundary is still matched. Peak
+buffered bytes per in-flight request on the request path is therefore ~64 KiB,
+not 10 MiB — which is what makes the 10 MiB ceiling affordable.
+
+**Request bodies are withheld from the upstream until their window has been
+scanned** (`crates/gateway/src/proxy.rs:632-640`). This is correct — nothing may
+reach the origin unscanned — but it means request-body latency is additive, not
+overlapped, and a large body pays scan time per window. This shows up directly
+in the measured numbers for large-body workloads.
+
+**The response ceiling is 512 KiB and is truncate, not reject.** Past 512 KiB
+the remainder is delivered uninspected; the partial view is flagged to the rules
+via `ResponseCtx::body_truncated` (`crates/gateway/src/response.rs:517-523`).
+Rejecting is deliberately not offered on the response side.
+
+### 1.3 Parsers
+
+All hardcoded. All fail-open. None reject.
+
+**multipart/form-data** — `crates/waf-engine/src/checks/multipart.rs`
+
+| Limit | Value | Exceed behaviour |
+|---|---|---|
+| `MAX_BOUNDARY_LEN` (`:56`) | 70 bytes (RFC 2046) | envelope not parsed at all; zero parts, `malformed = true` |
+| `MAX_PARTS` (`:66`) | 256 parts | first 256 kept, envelope marked malformed; remainder **falls back to whole-body inspection** |
+| `MAX_PART_HEADER_BYTES` (`:74`) | 8 KiB per part | that single part is **dropped entirely** |
+| `MAX_PART_HEADER_LINES` (`:81`) | 32 lines per part | that single part is **dropped entirely** |
+
+Note the second-order effect: a part whose header block is oversized is dropped
+*whole* — its `name`, `filename` and body never reach the detectors. An attacker
+who can attach 33 header lines to a part removes that part from inspection.
+The envelope is flagged `malformed`, which is the only signal that this
+happened.
+
+**Body processors** — `crates/waf-engine/src/checks/body_processors.rs`
+
+| Limit | Value | Exceed behaviour |
+|---|---|---|
+| `MAX_BODY_BYTES` (`:48`) | 64 KiB | **processor skipped entirely** — no `ARGS_POST`, no `XML:` targets at all |
+| `MAX_PARSE_INPUT_DEPTH` (`:43`) | 64 bracket levels | JSON parse declined outright (stack-overflow guard) |
+| `MAX_JSON_DEPTH` (`:51`) | 32 levels | that subtree not descended; siblings continue |
+| `MAX_JSON_ARGS` (`:58`) | 512 members | walk breaks, members found so far kept |
+| `MAX_JSON_NODES` (`:63`) | 16 384 visits | walk breaks |
+| `MAX_XML_EVENTS` (`:66`) | 20 000 events | reader stops, returns what it has |
+| `MAX_XML_TEXT_BYTES` (`:69`) | 64 KiB | truncated on a char boundary, silently |
+| `MAX_XML_ATTRS` (`:72`) | 512 attributes | remaining attributes of that element dropped |
+| `MAX_FORM_ARGS` (`waf-common/src/types.rs:83`) | 256 urlencoded params | remainder folded into **one anonymous member** — values still seen by `ARGS` rules, names not seen by `ARGS_NAMES` rules |
+
+**The 64 KiB `MAX_BODY_BYTES` is the most important number in this section.**
+A JSON body of 64 KiB + 1 produces *no structured targets at all* — every
+`ARGS_POST`-based CRS rule sees nothing. The raw-body surface is unaffected, so
+rules reading `REQUEST_BODY` still fire; but structured-target coverage stops
+dead at 64 KiB while the *body* ceiling is 10 MiB. The gap between those two
+numbers (64 KiB vs 10 MiB) is the structured-inspection blind spot, and it is
+not configurable. It is also the number the Lane 1 body budget (§2.2) now
+defaults to, deliberately: past 64 KiB both detection chains stop reading a
+request body, so there is one boundary to reason about rather than two.
+
+XML entity expansion: there is no billion-laughs counter, and none is needed —
+custom `<!ENTITY>` DTD definitions are never expanded, only predefined and
+numeric character references are resolved
+(`body_processors.rs:149-161`). Amplification is structurally impossible rather
+than counted.
+
+**Lane 2 structured extractor** — `crates/waf-engine/src/checks/content_security/struct_extract.rs`
+
+`MAX_EXTRACT_INPUT_BYTES` 64 KiB (`:99`, whole extraction skipped),
+`MAX_STRUCT_DEPTH` 32 (`:85`), `MAX_GRAPHQL_RAW_OPENS` 256 (`:94`, GraphQL parse
+declined, falls back to whole-body view), `MAX_MULTIPART_PARTS` 256 (`:103`,
+Lane 2's own copy, independent of the Lane 1 constant), `MAX_VALUE_NODES` 256
+(`:107`).
+
+**Lane 2 detectors** — `crates/waf-engine/src/checks/content_security/detectors.rs`
+
+`AST_MAX_INPUT_BYTES` 256 B (`:1836`), `MAX_AST_NESTING` 12 (`:1819`),
+`SHELL_AST_MAX_INPUT_BYTES` 2 KiB (`:2263`), `SHELL_MAX_NESTING_DEPTH` 20
+(`:2280`), `SHELL_WALK_MAX_DEPTH` 32 (`:2268`), `SHELL_MAX_WORD_PARSES` 32
+(`:2286`), `XSS_MAX_INPUT_BYTES` 16 KiB (`xss_dom.rs:72`).
+
+`SHELL_MAX_NESTING_DEPTH` is not a performance cap: exceeding it declines the
+parse *before* `brush-parser` is called, because the lexer's stack overflow
+would `abort()` the process — uncatchable, and therefore a remote crash. It is
+a safety limit wearing a budget's clothes.
+
+**Decode loops.** `MAX_DECODE_PASSES = 5` (`checks/mod.rs:189`) on the Lane 1
+path: after five passes the value is inspected **with a residual encoded layer
+still present**, an acknowledged bypass window
+(`checks/mod.rs:183-188`). Lane 2 uses the tighter, configurable
+`max_decode_rounds = 3`, which since `v0.2.146` sets `degraded` when it stops the
+chain with a distinct decode still available (§2.1) — the Lane 1 loop does not,
+and cannot without a degradation channel (§8).
+
+### 1.4 Header inspection coverage
+
+`SCANNED_HEADERS` (`crates/waf-engine/src/checks/mod.rs:206-214`) is a
+seven-name allowlist: `user-agent`, `referer`, `x-forwarded-for`, `x-real-ip`,
+`x-original-url`, `x-forwarded-host`, `forwarded`. Every other request header is
+never examined by the Lane 1 target collector. This is a permanent coverage
+boundary, not a threshold that can be exceeded — worth knowing because it is
+invisible in the metrics.
+
+The **sensitive-data check does not share that allowlist.** It scans every
+request header, because the whole point of it is noticing credential material
+wherever it travels and an exfiltration header is not going to be named
+`user-agent`. Its bounds are its own, hardcoded in
+`crates/waf-engine/src/checks/sensitive.rs`, and none of them is configurable:
+
+| Bound | Value | What it limits |
+|---|---|---|
+| `MAX_HEADERS_SCANNED` | 64 | Header names inspected per request |
+| `MAX_HEADER_VALUE_BYTES` | 16 KiB | One header value; a larger one is **skipped**, not truncated |
+| `MAX_HEADER_SCAN_BYTES` | 64 KiB | All header bytes inspected per request |
+| `MAX_DECODE_DEPTH` | 3 | Decode layers unwrapped below the field as it arrived |
+| `MAX_DERIVED_VIEWS` | 48 | Decoded texts produced per request, across every field |
+| `MAX_DERIVED_VIEWS_PER_FIELD` | 12 | Decoded texts one field may produce |
+| `MAX_DERIVED_BYTES` | 128 KiB | Decoded bytes produced per request |
+| `MAX_BASE64_CANDIDATES_PER_TEXT` | 4 | Base64-shaped tokens decoded per text |
+| `MAX_BODY_DECODE_BYTES` | 8 KiB | Body preview size at or below which the body is decoded at all |
+
+Header names are walked in sorted order, so which values the first three bounds
+cut is deterministic rather than a function of `HashMap` iteration order. Two of
+these are coverage boundaries rather than thresholds, in the §1.4 sense: a
+percent/entity/base64 wrapping deeper than three layers is not unwrapped, and a
+body preview over 8 KiB is scanned raw only (its cost tracks upload size, which
+is the term §2.2 exists to keep off a single-threaded proxy). Neither is
+counted; both are permanent.
+
+The three decoders are all **non-expanding** — percent-decoding turns 3 bytes
+into 1, an entity 4+ into 1, base64 4 into 3 — so no depth here can produce a
+decompression bomb. What grows with depth is the branch count, and that is what
+`MAX_DERIVED_VIEWS` and `MAX_DERIVED_BYTES` bound.
+
+Like every request-level budget in this document, the decode budget is
+exhaustible by padding: enough decode-rich junk fields will spend it before a
+later field is reached, and sorted header order means an attacker can choose to
+sort first. `MAX_DERIVED_VIEWS_PER_FIELD` raises that from one padding field to
+four but does not close it. What it cannot do is hide a plaintext payload — **the
+raw scan of every field runs before any decoding and is never charged against
+this budget**, so an exhausted budget costs decode coverage only.
+
+---
+
+## 2. The configurable budgets
+
+### 2.1 The Lane 2 work budget
+
+`[content_security.budget]` in `configs/default.toml:693-704`, enforced in
+`crates/waf-engine/src/checks/content_security/budget.rs`.
+
+| Key | Default | Bounds |
+|---|---|---|
+| `max_fields_per_phase` | 64 | fields inspected per header/body phase |
+| `max_views_per_field` | 12 | normalised views per field |
+| `max_ast_attempts_per_request` | 6 | SQL AST parses |
+| `max_ast_input_bytes_total` | 262 144 | total bytes handed to the AST parser |
+| `max_html_parse_attempts_per_request` | 6 | HTML5 fragment parses |
+| `max_html_parse_input_bytes_total` | 262 144 | total bytes handed to the HTML parser |
+| `max_tokens_per_view` | 512 | tokens per view |
+| `max_preprocess_output_bytes_total` | 524 288 | **total normalised bytes per request** |
+| `max_field_input_bytes` | 16 384 | per field, checked before any decode/alloc |
+| `max_decode_rounds` | 3 | decode passes |
+
+Exceed behaviour is **degrade** for all ten keys: the unit of work is skipped
+and `SemanticVerdict::degraded` is set. Crucially, exhaustion does **not**
+retract signals already found — the comment at `budget.rs:38-45` explains why:
+letting exhaustion clear the verdict would hand an attacker a one-request kill
+switch.
+
+Seven of the ten degrade through the budget's own `try_take_*` accounting
+(`budget.rs:256-355`). The other three — `max_views_per_field`,
+`max_tokens_per_view` and `max_decode_rounds` — are enforced inside the
+preprocessor's loops, because the unit they bound (a field, a view, a decode
+round) is not visible to the per-request budget state; they report through
+`ContentInspectionState::record_view_cap_miss` / `record_token_cap_miss` /
+`record_decode_round_miss` (`budget.rs:197`, `budget.rs:206`, `budget.rs:226`)
+instead. Until `v0.2.91` the first two reported nothing at all; the third
+reported nothing until `v0.2.146`, and hitting any of them narrowed what the
+lane looked at with no flag and no counter.
+
+All three report **work the budget refused**, which is the standard the other
+seven already hold — a refused AST parse is degradation whether or not that
+parse would have found anything. What none of them reports is a cap that merely
+*equals* the demand:
+
+* `max_views_per_field` degrades when it refuses a decode round already proved
+  distinct from the round before it (`preprocess.rs:1224`), a transform child
+  already decoded and in hand (`preprocess.rs:1321`, `preprocess.rs:551`), or a
+  pending transform text it will not let the preprocessor scan
+  (`preprocess.rs:1308`). It does **not** degrade a field that produced exactly
+  `max_views_per_field` views and had nothing further to offer. The unit test
+  `the_view_cap_flag_turns_on_exactly_where_the_cap_starts_costing_views` pins
+  that boundary from both sides on one field: 16 wanted, cap 17 and cap 16
+  clean, cap 15 and cap 12 degraded.
+* `max_tokens_per_view` degrades when a view's normalised walk stopped with
+  tokens still unread (`preprocess.rs:947`). It does **not** degrade when the
+  whole-view byte ceiling (§1.3, `MAX_NORMALISED_VIEW_BYTES`) stopped the walk
+  first: that is a separate limit with a separate exceed behaviour, and billing
+  the token cap for its cut would flag requests the budget never narrowed.
+* `max_decode_rounds` degrades when the URL-decode chain runs out of rounds with
+  a further **distinct** decode still available (`preprocess.rs:1220`). It does
+  **not** degrade a field whose encoding simply ran out inside the cap, which is
+  the overwhelmingly common case: marking that would make `degraded` a constant
+  for any URL-encoded query. Both sides are pinned by
+  `the_decode_round_flag_turns_on_exactly_where_the_cap_starts_costing_rounds`
+  on one payload: four layers wanted, caps 5 and 4 clean, caps 3 and 1 degraded.
+
+A note on how the first of those nearly went wrong, because the shape recurs.
+The rule was first written as "only report a view you can see being thrown
+away", which reads as restraint and was a silent false negative: the cap fills
+on a **successful** push, and every remaining transform text then disappears
+down the not-reported arm without any one view visibly being turned away. A
+field losing four of its sixteen views reported nothing. "I could not prove the
+loss" is not the same claim as "there was no loss", and only one of them is safe
+to encode as `degraded = false`.
+
+**`max_list_items` is gone.** Up to `v0.2.121` the table above carried an
+eleventh row for it: parsed, validated non-zero, compiled into `Budget`, and read
+by nothing. The key was deleted rather than wired up. The only limit it could
+plausibly have driven is the structured extractor's `MAX_VALUE_NODES = 256`
+(`struct_extract.rs:108`), and that bounds nodes visited while walking a single
+GraphQL argument value — not list items, and nothing in the JSON or XML paths
+consults it. Adopting the key's 1 024 there would have quadrupled the worst-case
+walk on attacker-supplied input to make a name come true, with no evidence of
+anything gained. A config file still carrying `max_list_items` continues to load;
+the key is ignored, which is what it always was.
+
+**`max_decode_rounds` was the last key that narrowed silently**, and until
+`v0.2.146` this section carried the open question of whether it should. The
+argument for leaving it quiet was that rounds 0..3 are still inspected, so
+exhausting the cap costs a residual encoded layer rather than the field — a
+weaker inspection rather than an absent one, which is the same argument §8 makes
+for Lane 1's `MAX_DECODE_PASSES`.
+
+That argument does not survive a payload. `?q=` carrying
+`1' UNION SELECT NULL,NULL--` percent-encoded byte-by-byte and then wrapped
+three more times, driven through preprocess → detectors → score with the shipped
+`sql_injection` weights:
+
+| encoding layers | rounds = 1 | rounds = 2 | rounds = 3 | rounds = 4 |
+|---|---|---|---|---|
+| 1 | 82 Block | 82 Block | 82 Block | 82 Block |
+| 2 | **0 None** | 82 Block | 82 Block | 82 Block |
+| 3 | **0 None** | **0 None** | 82 Block | 82 Block |
+| 4 | **0 None** | **0 None** | **0 None** | 82 Block |
+
+At the shipped `max_decode_rounds = 3`, the four-layer payload scores **zero**,
+because every view the field produces is still entirely percent-encoded. Nothing
+is weakly inspected — the payload is not inspected at all, and the verdict came
+back with `degraded = false`, which is the exact claim the two caps closed in
+`v0.2.91` were wired up to stop the lane being able to make. The distinction
+between "residual layer" and "missing field" is one an attacker chooses: fully
+encoding every byte makes the residual layer opaque.
+
+So it degrades now, on the same terms as the other two loop-enforced caps, and
+counts through `lane2_budget{limit="decode_rounds"}`. The same table re-measured
+after the change is identical in every score and recommendation — no request
+that was detected stopped being detected — with `degraded` flipping to true in
+exactly the six cells above where the payload was lost. Raising the default is a
+separate decision with a real cost (a fourth round is a fourth normalise pass on
+every encoded field), and the flag is what makes it answerable from traffic
+rather than from taste.
+
+§8's argument for Lane 1's `MAX_DECODE_PASSES = 5` is untouched by this and
+remains as stated there: Lane 1 has no `degraded` channel to report through.
+
+`max_preprocess_output_bytes_total = 512 KiB` is the de-facto cap on Lane 2's
+regex work per request. It is the primary Lane 2 knob if the WAF is CPU-bound —
+but on a large body it is not the term that dominates; §2.2 is.
+
+### 2.2 The Lane 1 body budget — 64 KiB, on by default
+
+`[content_security.lane1] max_body_bytes` in `configs/default.toml:752`,
+compiled at `crates/waf-engine/src/checks/content_security/config.rs:137` and
+enforced by `Lane1BodyBudget::admits_body`
+(`crates/waf-engine/src/checks/mod.rs:337-346`), which `request_targets`
+(`crates/waf-engine/src/checks/mod.rs:448`) consults at `:492` before it builds
+the body-derived targets. The serialized default lives in
+`crates/waf-common/src/content_security_config.rs`
+(`DEFAULT_LANE1_MAX_BODY_BYTES`), so a config that omits the key and one that
+spells it out behave identically.
+
+| Key | Default | Applies to | Exceed behaviour |
+|---|---|---|---|
+| `max_body_bytes` | **65536** (`0` = unlimited) | the four frozen Lane 1 detectors (`SQLi` / XSS / RCE / traversal) | **degrade** — the body contributes no target at all; counted, WARNed, and the verdict is marked `degraded` |
+
+**Why it is on rather than offered.** An unbounded Lane 1 is not a tuning
+preference an operator can be left to discover. Posting a large body — no
+evasion, no authentication, no malformed input — is enough to consume the whole
+process. That was true when the proxy was single-threaded and it is still true
+now that `[proxy] worker_threads` gives it every core (§5.3): a wider data plane
+multiplies the rate at which an attacker's bodies are absorbed, it does not
+change that each one costs hundreds of milliseconds of CPU.
+
+**Measured.** Ryzen 9 5900HX, WAF pinned to CPUs 0–3, shipped worker-thread
+default, 50 connections, 10 s × 3 rounds, oha 1.11.0 against albedo v0.3.0, two
+runs one config default apart on the same clean committed tree
+(`c5074776`):
+
+| posture | workload | unbounded (`= 0`) | 64 KiB default | |
+|---|---|--:|--:|---|
+| `lane1` | 64 KiB multipart upload | 93 rps · 42,857 µs/req | 7,049 rps · 565 µs/req | **75.5× / 75.9×** |
+| `lane1` | 1 MiB JSON body | 15 rps · 259,721 µs/req | 726 rps · 5,496 µs/req | **47.2× / 47.3×** |
+| `full` | 64 KiB multipart upload | 94 rps · 42,619 µs/req | 4,237 rps · 939 µs/req | **45.1× / 45.4×** |
+| `full` | 1 MiB JSON body | 15 rps · 266,874 µs/req | 306 rps · 13,073 µs/req | **20.4× / 20.4×** |
+| `passthrough` | multipart *(control)* | 22,902 rps | 21,764 rps | 1.0× |
+| `passthrough` | body-1mb *(control)* | 2,025 rps | 2,130 rps | 1.1× |
+
+Round-to-round spread is at or below 4.6% on every cell, so these are results
+rather than noise, and the `passthrough` control confirms the key changes
+nothing where no Lane 1 detector is enabled. Full conditions, including how the
+host was made quiet and how that was verified, are in
+[`tests/perf/RESULTS.md`](../tests/perf/RESULTS.md) §2; that file remains the
+authority.
+
+**These supersede the provisional 41× / 37× figures** taken when this default
+landed, which were measured while a second copy of the performance harness ran
+pinned to the same cores and were deliberately kept out of `RESULTS.md`. The
+contamination understated the gain, exactly as its own caveat predicted: the
+clean factors are 75.5× and 47.2×.
+
+The bound costs nothing on the traffic it does not apply to: a small GET, a
+1 KiB JSON POST and a 512 B form POST all carry bodies inside 64 KiB and are
+inspected exactly as before, for the price of one integer comparison.
+
+**The alignment is the point.** 64 KiB is the CRS body processors'
+`MAX_BODY_BYTES` (§1.3), so both detection chains now stop reading a request
+body at the same size. Before this default, a 100 KiB JSON body produced no
+`ARGS_POST` targets for CRS and full regex scanning for Lane 1 — two boundaries,
+one of them invisible. Now there is one number to know.
+
+**Why the knob exists at all.** Lane 1 is where the CPU goes. CPU µs/request
+over the same binary with detection off
+([`tests/perf/RESULTS.md`](../tests/perf/RESULTS.md)), with Lane 1 unbounded:
+
+| layer | small GET | 1 KiB JSON | 64 KiB upload | 1 MiB body |
+|---|--:|--:|--:|--:|
+| Lane 1, `max_body_bytes = 0` | +137 | +1,057 | **+42,685** | **+257,772** |
+| Lane 1, shipped 64 KiB | +137 | +1,057 | +385 | +3,646 |
+| CRS PL1 | +144 | +801 | +295 | +7,099 |
+| Lane 2 | +66 | +221 | +55 | +342 |
+
+Lane 2 barely moves because §2.1 bounds it; CRS gets *cheaper* at 64 KiB because
+`MAX_BODY_BYTES` skips its body processors past that point (§1.3). Lane 1 had
+neither, and that cost was the throughput of the entire process: **15 rps of
+1 MiB bodies, reachable by any unauthenticated client that can POST.** That is
+what the default removes — and note what removing it exposes, in the two
+right-hand columns: with Lane 1 bounded, **CRS is now the most expensive layer
+on a 1 MiB body**, because it keeps scanning the raw body after Lane 1 has
+stopped. The first row is the cost an operator re-accepts by setting
+`max_body_bytes = 0`.
+
+**Why one budget rather than one per detector.** All four detectors read the
+body through the single `request_targets` collector
+(`crates/waf-engine/src/checks/mod.rs:448`), and the measurements show they
+share no work — the per-detector deltas sum to the aggregate within 1–7%, with
+`sqli` +12,284 µs and `xss` +7,704 µs of Lane 1's 21,469 µs on a 64 KiB upload,
+and `rce` +431 / `traversal` +437 making the four of them **99.6%** of it.
+Those per-detector figures come from `tests/perf/results/lane1-bisect.json`,
+which was recorded on the single-threaded, unbounded tree and **has not been
+re-measured**; the structural conclusion they support — that the detectors are
+additive and share no work, so one collector-level cap governs all four — does
+not depend on the absolute values, but do not quote the values themselves
+alongside the numbers above.
+Capping the collector removes the cost from all four at once and keeps the
+coverage statement binary: either Lane 1 read this body or it did not.
+Per-detector control already exists separately, as the per-host
+`defense_config.sqli` / `.xss` toggles.
+
+**Skip, not truncate — and at the default that is a real loss on real traffic.**
+Past the budget, **zero** body bytes are examined by those four detectors. A
+payload anywhere in an oversized body — including its first byte — is invisible
+to Lane 1. This is the price of the default, stated plainly: an install that
+accepts uploads or large JSON now has `sqli` / `xss` / `rce` / `dir_traversal`
+looking at none of those bodies. What is bought with it is that the same install
+survives someone sending them at volume. Truncation would at least catch prefix
+payloads, and it is not offered, for two reasons worth stating rather than
+hiding:
+
+* it cannot bound the work. The gateway hands the body over as a sequence of
+  ≤68 KiB windows (§1.2), each in its own `RequestCtx`, so "scan the first N
+  bytes" applied per window still costs N × window-count on a large body —
+  the exact term the budget exists to delete. Bounding the *request* instead
+  needs cumulative cross-window state, which Lane 1's frozen
+  `Check::check(&RequestCtx)` signature cannot carry;
+* **skip** is already what this codebase does at the same boundary — the CRS
+  body processors (`body_processors.rs:130`, `:226`) — so there is one rule to
+  learn, not two.
+
+What still inspects an over-budget body: every CRS rule (its own 64 KiB
+structured cap, unlimited raw-body scan), Lane 2 under §2.1, and the
+`sensitive` detector. What still inspects the *request*: path, query string,
+cookies and the seven scanned headers (§1.4) — the budget gates the body
+targets only.
+
+**The decision is O(1) and made twice.** `admits_body` compares the declared
+`Content-Length` and this window's own length against the cap. Both terms are
+needed: the `Content-Length` term makes the whole request decide the same way
+for every window, so a 1 MiB body is skipped from its *first* window instead of
+after 64 KiB have already been paid for; the window term covers chunked requests,
+which declare no length (the gateway records `0`) and would otherwise walk past
+the budget one window at a time. **Residual gap, stated rather than papered
+over:** with a budget at or above the 68 KiB maximum window, a chunked body of
+unknown length satisfies both terms and is scanned in full. Budgets below the
+64 KiB window size are unaffected.
+
+**It is a degrade, not a silent skip — the distinction the table at the top of
+this document draws.** Three records are written, and the third is the one that
+matters to anything reading a verdict:
+
+* a process counter (`lane1_body_skips()`);
+* a WARN, at most once per 30 s, naming the budget, the observed size, the host
+  and the path — the same drop-and-count discipline as the queue sinks in §3,
+  and with the same limitation: **log-only, not exported as a metric.** Grep for
+  `Lane 1 body budget exceeded`. Read the counter as a rate signal, not a request
+  count: it counts *detector invocations*, so one oversized request contributes
+  up to four per body window (four detectors, each collecting its own targets);
+* **`degraded` on the verdict.** `ContentSecuritySubsystem::evaluate_scoped`
+  (`crates/waf-engine/src/checks/content_security/mod.rs:324`) marks the
+  request's `ContentInspectionState` when the budget withheld a body from a
+  detector the host actually has enabled. That flag reaches
+  `SemanticVerdict::degraded` through `score()` and is persisted as the
+  observation's `degraded` / `exhausted` columns. Without it, "Lane 2 reported
+  nothing" would be indistinguishable from "the request was inspected and is
+  clean" — the failure mode where an uninspected request is read downstream as a
+  passed one.
+
+  Two limits on that record, stated rather than implied. The flag folds together
+  with Lane 2's own budget exhaustion (§2.1), so neither the column nor the
+  verdict says *which* budget degraded the request — the WARN log does. And a
+  `degraded` verdict is persisted only when Lane 2 also produced a signal, since
+  `dispatch_semantic` writes an observation for signal-bearing requests only;
+  writing one per oversized body would put an attacker-triggered database insert
+  on the benign path, which is the surface §7.9 warns about. For a benign
+  oversized body the counter and the WARN are the record.
+
+The budget's state is announced once at startup either way: `Lane 1 body budget
+ACTIVE` with the byte count, or a WARN naming the DoS surface when it is `0`. So
+"is this on?" is answerable from the log rather than from the config file.
+
+---
+
+## 3. Queues and background sinks
+
+No `unbounded_channel` exists anywhere in `crates/`. Every hot-path sink uses
+`try_send` and **never applies backpressure to the request path** — a saturated
+sink drops records rather than slowing traffic. That is the right trade, and it
+means queue saturation is an *observability* incident, not an availability one.
+
+| Sink | Capacity | Overflow | Counted? | Tunable |
+|---|---|---|---|---|
+| **`attack_logs` writes** (`detection_sink.rs:76`) | 4 096 | drop | yes, metric + WARN every 30 s | no |
+| **`security_events` writes** (`detection_sink.rs:83`) | 4 096 | drop | yes, metric + WARN every 30 s | no |
+| audit log (`audit_log.rs:74`) | 4 096 | drop | yes, `AuditLogSink::dropped()`, WARN every 30 s | no |
+| semantic observations (`semantic_sink.rs:41`) | 4 096 | drop | yes | no |
+| semantic events (`semantic_sink.rs:45`) | 4 096 | drop | yes | no |
+| notification bus (`waf-common/src/notify.rs:37`) | 1 024 | drop | yes | **`notifications.queue_capacity`** |
+| community reporter (`community/reporter.rs:122`) | `max(batch×16, 1024)` | drop | yes | `community.batch_size` |
+| DB event broadcast (`waf-storage/src/db.rs:38`) | 1 024 | lag → silent loss | **no** | no |
+| cluster peer channel (`waf-cluster/src/lib.rs:197`) | 256 | drop | **no, and not logged** | no |
+| rules hot-reload (`rules/hot_reload.rs:33`) | **unbounded** (`std::sync::mpsc`) | — | — | debounced by `rules.reload_debounce_ms` = 500 |
+
+Notes an operator needs:
+
+* **The two detection-write queues are the ones that matter most.** They are
+  the only sinks whose overflow discards a record of an *enforced* block, so a
+  non-zero rate on
+  `prxwaf_budget_events_total{subsystem="queue", limit="attack_log"|"security_event"}`
+  means the WAF is protecting traffic it can no longer prove it protected. They
+  exist because the path used to be unbounded — one detached task per detection
+  — which `tests/perf/results/soak/` measured at 10.4 GiB of RSS growth per
+  minute under a flood, with the attacker choosing the slope. §8 lists every
+  queue's exported label pair.
+* **Cluster broadcast drops are silent and uncounted**
+  (`crates/waf-cluster/src/node.rs:314-320`). Heartbeats and election messages
+  are broadcast through the same 256-slot channel, so a congested peer link is
+  invisible *and* can contribute to spurious elections.
+* The rules hot-reload channel is the only unbounded one. Its feed is local
+  inotify events on the rules directory, not request traffic, so it is not
+  attacker-reachable from the network — but a process with write access to
+  `rules/` can grow it.
+* **Cluster event batching awaits** (`waf-cluster/src/sync/events.rs:94`) and the
+  admin API forward path awaits (`cluster_forward.rs:123-125`). These are real
+  backpressure, but on background sync and the *admin* API — not the proxy data
+  path.
+
+---
+
+## 4. Caches and per-IP state
+
+### 4.1 Response cache
+
+`crates/gateway/src/cache.rs:168-212`. Config: `cache.max_size_mb = 256`,
+`default_ttl_secs = 60`, `max_ttl_secs = 3600`.
+
+**The byte budget is enforced.** The moka cache is built with
+`.max_capacity(max_size_mb × 1 MiB)` and a `weigher`, so each entry is charged
+the memory it actually holds — body + headers + cache key + a fixed 256 B of
+per-entry bookkeeping (`entry_weight`, `cache.rs:73-85`) — and moka evicts until
+the total is inside the budget. The weight is computed once at insert and stored
+on the entry, so the weigher on moka's bookkeeping path is a `u32` field read,
+not a walk over the headers.
+
+Worst case for the shipped default is therefore **~256 MiB** of cached response
+bodies. Measured on a live node (real origin, `oha` driving distinct URLs,
+`max_size_mb = 256`, RSS summed over the Pingora process tree):
+
+| workload | before | after |
+|---|---|---|
+| 8 000 × 1 MiB distinct (8 GiB unique) | **4 510 MiB** RSS, 4 096 entries | **458 MiB** RSS, 255 entries |
+| 60 000 req × 64 KiB over 100 k URLs | — | **321 MiB** RSS, 4 060 entries |
+
+In both post-fix runs `bytes_used` settled just inside the budget — 267 533 760
+and 268 406 600 bytes against `max_bytes` 268 435 456 — and never above it. The
+RSS above the 256 MiB of cache is the ~56 MiB process baseline plus per-request
+body buffers and allocator retention.
+
+The pre-fix 4 096 entries is exactly `max_size_mb × 16`: proof the number was an
+entry count. At 1 MiB per response that is 4 GiB of cache for a "256 MiB"
+setting, on a node an operator sized for 256 MiB.
+
+> **Changed in this version.** This used to be `.max_capacity(max_size_mb * 16)`
+> — an **entry count**, no weigher, so every response counted as 1 regardless of
+> size. With the same defaults that was 4 096 entries × the 8 MiB
+> `CACHE_BODY_LIMIT` = **~32 GiB** against a nominal 256 MiB. If you had
+> compensated by setting `max_size_mb` low, raise it: the number is now literal
+> megabytes, and the old advice to treat it as "entries ÷ 16" no longer applies.
+
+Two per-entry bounds apply, and both **refuse** an oversized response — it is
+streamed through un-cached, never truncated and stored:
+
+* `CACHE_BODY_LIMIT = 8 MiB` (`crates/gateway/src/context.rs:445`) — the
+  per-request accumulation bound, independent of the cache budget.
+* `max_size_mb / 16` (`MAX_ENTRY_FRACTION`, `cache.rs:59`) — no single entry may
+  take more than 1/16 of the budget, so the cache always holds ≥16 entries and
+  one large object cannot evict the entire working set. At the default that is
+  16 MiB, i.e. *above* the 8 MiB body limit, so **at defaults this cap never
+  binds** and hit rate is unchanged. It only starts refusing below
+  `max_size_mb = 128`. Refusals are counted as `oversize_rejects`.
+
+`GET /api/cache/stats` reports `bytes_used` against `max_bytes`, plus
+`max_entry_bytes`, `evictions` and `oversize_rejects` — the byte figures are
+settled (moka's pending write buffer is drained first), not approximate.
+
+The cache key includes path, query and `Accept-Encoding`
+(`cache.rs:240-252`), all attacker-controlled. Cache-busting query strings let
+an unauthenticated client churn the whole entry set — bounded, so not a leak,
+but a trivially triggerable cache-flush. The rails that do hold: only 2xx is
+cached (`:277`), never with `Set-Cookie` (`:287-290`), and the request must
+carry neither `Authorization` nor `Cookie` (`proxy.rs:177`).
+
+### 4.2 CrowdSec decision cache — unbounded
+
+`crates/waf-engine/src/crowdsec/cache.rs:37-39` — three plain `DashMap`/`Vec`
+stores with **no entry cap and no LRU**. The only bound is TTL expiry, swept
+every 5 minutes (`crowdsec/sync.rs:54`).
+
+Keys come from the CrowdSec LAPI, not from request traffic, so this is not
+attacker-controlled from the network — but it *is* unbounded, and a
+misconfigured or compromised LAPI returning millions of decisions grows it
+without limit.
+
+Separately, `range_decisions` is a `Vec` scanned **linearly on every request**
+under a read lock (`cache.rs:58-66`). A large CIDR decision set becomes a
+per-request O(n) cost on the hot path. If you run CrowdSec with range
+decisions, this is the term that grows with your decision count.
+
+### 4.3 Per-IP rate-limit state
+
+| Store | Cap | TTL | Key | Where |
+|---|---|---|---|---|
+| CC defense | 100 000 | 10 min | `(host_code, client_ip)` — **attacker-controlled** | `checks/cc.rs:11,14` |
+| Admin API limiter | 50 000 | 10 min | client IP | `waf-api/src/security.rs:60,65` |
+| Login limiter | 50 000 | 10 min | client IP | second instance, `crates/prx-waf/src/main.rs:2103` |
+| Notification limiter | 4 096 | 24 h | admin-derived | `waf-api/src/notifications.rs:49,52` |
+
+**The caps on the first three are enforced only by a once-per-minute background
+task, not at insert.** Insertion is a bare `entry().or_insert_with(...)`
+(`cc.rs:117`) with no length check, so between ticks an IP-rotating flood grows
+the map past its nominal cap. With IPv6 the supply of unique keys is effectively
+unlimited and the window is 60 seconds each cycle. The bound is an *average*,
+not a *maximum*.
+
+Worse, the eviction path is itself load-amplifying: `cc.rs:78-83` collects every
+key into a `Vec` and sorts it — an O(n log n) full-map allocation, executed once
+a minute, precisely when the map is at its largest. An attacker who inflates the
+map is also choosing when the most expensive operation runs.
+
+Only the notification limiter enforces its cap at insert
+(`notifications.rs:76-81`), which is the shape the others should have.
+
+---
+
+## 5. Timeouts and concurrency
+
+### 5.1 Upstream timeouts — configurable, off by default
+
+Pingora arms no upstream timer of its own. `PeerOptions::new()` leaves
+`connection_timeout`, `total_connection_timeout`, `read_timeout`,
+`write_timeout` and `idle_timeout` all `None`
+(`pingora-core-0.9.0/src/upstreams/peer.rs:574-581`), and `None` means *no
+timeout*. The proxy used to accept those defaults silently.
+
+There is now a config key per stage —
+**`[proxy.upstream_timeouts]`**, `crates/waf-common/src/config.rs:767-838` —
+applied to both peers built in `upstream_peer`
+(`crates/gateway/src/proxy.rs:426` load-balanced, `:440` single backend) by
+`UpstreamTimeouts::apply` (`crates/gateway/src/upstream_timeout.rs:81-97`).
+
+| Key | Bounds | `PeerOptions` field |
+|---|---|---|
+| `connect_ms` | one TCP connect attempt | `connection_timeout` |
+| `total_connect_ms` | TCP + TLS handshake, all attempts | `total_connection_timeout` |
+| `read_ms` | **inactivity** between upstream reads | `read_timeout` |
+| `write_ms` | inactivity between upstream writes | `write_timeout` |
+| `idle_ms` | keep-alive residency in the connection pool | `idle_timeout` |
+| `stream_exempt` | skip `read_ms`/`write_ms` for `Upgrade` / SSE requests | — (this proxy's own) |
+
+**Every one defaults to `0` = unlimited, which is the historical behaviour and
+is preserved exactly.** With nothing configured `apply` returns before writing
+anything (`upstream_timeout.rs:82-84`), so the peer carries Pingora's own
+`None`s and the request path costs one boolean test. Nothing is logged either;
+a non-zero setting announces itself at startup (`crates/prx-waf/src/main.rs:1935-1940`)
+so an operator can confirm from the log which stages are armed.
+
+**So the gap is closed only for operators who close it.** Left at the defaults,
+a slow or black-holed upstream still pins proxy connections indefinitely, and
+that still compounds with the finite worker-thread pool of §5.3 — a larger pool
+raises the number of stalled upstreams needed to wedge the data plane without
+bounding it.
+
+Measured end-to-end (debug build, real proxy + Postgres, a scripted upstream
+that stalls on demand; each figure includes ~0.5 s of fixed WAF processing in
+this build):
+
+| upstream behaviour | defaults (no keys set) | `connect_ms=1000, read_ms=2000` |
+|---|---|---|
+| responds after 10 s | **200 in 10.51 s** | **502 in 2.57 s** (`ReadTimedout`) |
+| responds after 0.5 s | 200 in 0.51 s | 200 in 0.51 s |
+| black-holed IP (`10.255.255.1`) | never returned; client abandoned at **25.0 s** | **502 in 1.56 s** (`ConnectTimedout`) |
+| SSE, 8 s between events | 200, both events, 16.0 s | **cut at 2.02 s, zero events delivered** |
+
+Each expiry writes one `WARN` at target `waf.upstream_timeout`
+(`crates/gateway/src/proxy.rs:948-965`) naming the stage, the peer and the
+configured values, alongside Pingora's own `Fail to proxy` `ERROR`. The client
+gets a 502; nothing hangs and nothing panics.
+
+**`read_ms` is an inactivity timer, and it is the one that breaks things.** It
+is re-armed on every read, so it never trips on a slow-but-steady response and
+always trips on a stalled one — including a stream that is idle *by design*.
+Pingora applies the peer's read/write timeouts to upgraded connections too:
+`proxy_h1.rs:39-40` copies them onto the upstream session before the upgrade is
+known, and they then govern the post-101 WebSocket frames as well. The SSE row
+above is that fact, measured: `read_ms = 2000` against an 8-second event gap
+killed the stream at 2.02 s with zero events delivered.
+
+`stream_exempt = true` is the escape hatch: a request carrying `Upgrade` or
+`Accept: text/event-stream` skips `read_ms`/`write_ms` (only those two —
+connection setup and pool residency stay bounded). Measured with it on, same
+2 s read timeout: the 8-second-gap SSE feed completed both events in 16.6 s,
+and an `Upgrade: websocket` request survived an 8-second idle stream, while an
+ordinary request to the 10-second upstream was still cut at 2.03 s.
+
+**It ships off because the predicate is client-controlled.** Both signals are
+request headers. Measured: with `stream_exempt = true`, the same 10-second
+upstream that returns `502 in 2.03 s` for `Accept: text/html` returns
+**`200 in 10.01 s` for `Accept: text/event-stream`** — one header, and the
+caller has exempted itself from the bound. Prefer sizing `read_ms` above your
+stream's heartbeat interval; reach for `stream_exempt` only when you cannot,
+and understand that it reopens this section's DoS surface to anyone who asks
+for it by name.
+
+Scope is **global**, not per-host. The precise answer is per-host — a 2-second
+`read_ms` for an API backend and none for an SSE backend — but host records live
+in the database and the admin UI, so that is a schema and interface change;
+the global knob is what exists today.
+
+**The HTTP/3 path honours the same block**, with two documented divergences.
+The H3 forwarder does not go through Pingora — it dials the upstream with
+`reqwest` (`crates/gateway/src/http3.rs`), which exposes a smaller set of
+timers. `UpstreamTimeouts::apply_to_reqwest`
+(`crates/gateway/src/upstream_timeout.rs`) does the mapping, and the resolved
+value reaches the H3 runtime from the same
+`gateway::UpstreamTimeouts::from_config(&config.proxy.upstream_timeouts)` the
+Pingora path uses (`crates/prx-waf/src/main.rs`, H3 spawn block).
+
+| Key | reqwest | Fidelity |
+|---|---|---|
+| `total_connect_ms` | `connect_timeout` | **Exact.** reqwest wraps the whole connector — DNS + TCP + TLS — in one `TimeoutLayer` (`reqwest-0.13.4/src/connect.rs:141-155`), which is what `total_connection_timeout` means. |
+| `connect_ms` | `connect_timeout`, **only when `total_connect_ms` is `0`** | **Approximate, in the strict direction.** reqwest has no per-TCP-attempt timer, so in the fallback `connect_ms` also covers DNS and TLS. When both keys are set `total_connect_ms` wins; taking the minimum was rejected because `connect_ms=1s, total_connect_ms=5s` authorises five seconds of setup and cutting at one would break a slow-TLS origin the operator explicitly allowed for. |
+| `read_ms` | `read_timeout` | **Exact.** Per-read, re-armed on success — the same inactivity semantics as Pingora's. |
+| `write_ms` | — | **Not enforced.** reqwest 0.13 has no write timeout, on `ClientBuilder` or `RequestBuilder`. Setting it emits a `WARN` at H3 startup naming the stage, so the gap is visible rather than assumed closed. |
+| `idle_ms` | `pool_idle_timeout` | **Exact when set — but `0` is not "unlimited" here.** See below. |
+| `stream_exempt` | a second client | Applies to `read_ms` only; there is no write timer to exempt. |
+
+**`idle_ms = 0` deliberately leaves reqwest's own default in place.**
+`connect_timeout`, `timeout` and `read_timeout` all default to `None`
+(`reqwest-0.13.4/src/async_impl/client.rs:1444/1456/1469`), so not setting them
+reproduces the historical behaviour exactly. `pool_idle_timeout` is the one
+exception: its default is **90 seconds** (`.../client.rs:1492-1499`), not
+unlimited. Calling `.pool_idle_timeout(None)` so that `0` could mean
+"unlimited" would therefore *change* H3 behaviour in the name of preserving it.
+`0` means "reqwest's 90 s default", which is what H3 has always done; only a
+non-zero `idle_ms` moves it.
+
+**`stream_exempt` needs two clients** because reqwest's read timeout is a
+per-*client* setting while the exemption is a per-*request* decision. H3
+therefore builds a second, read-unbounded client — but only when the exemption
+could change something (`stream_exempt` on **and** `read_ms` set), so the
+shipped default still constructs exactly one client, as before. Both planes
+answer "is this streaming?" with the same predicate
+(`upstream_timeout::headers_are_streaming`), so they cannot drift.
+
+An H3 expiry writes one `WARN` at target `waf.upstream_timeout` — the same
+target the Pingora path uses — and the client gets a 502. This covers both the
+send phase and a `read_ms` expiry part-way through the response body; the latter
+previously dropped the H3 stream with no response at all.
+
+**Left at the defaults, H3 is exactly as unbounded as it always was.**
+`apply_to_reqwest` returns the builder untouched when nothing is configured.
+
+### 5.2 Timeouts that do exist
+
+| What | Value | On expiry | Tunable |
+|---|---|---|---|
+| Upstream connect / total-connect / read / write / idle (HTTP/1.1 + HTTP/2) | **none** (0 = unlimited) | 502 + `WARN waf.upstream_timeout` | `proxy.upstream_timeouts.*` (§5.1) |
+| Upstream connect / read / idle (**HTTP/3**) | **none**, except a 90 s reqwest connection-pool idle default | 502 + `WARN waf.upstream_timeout` | same block; `write_ms` not enforced (§5.1) |
+| CrowdSec AppSec (**on the request path**) | 500 ms | `Unavailable` → `appsec_failure_action`, default **allow** (fail-open) | `crowdsec.appsec_timeout_ms` |
+| CrowdSec LAPI client (background) | 10 s | poll retried at the same cadence | no |
+| CrowdSec mirror restore at startup | 10 s | start with empty cache (fail-open), logged | no |
+| Backend health check | 5 s connect, 10 s poll | backend removed from pool; if the pool drains, falls through to the configured upstream | no |
+| Response withhold flush | 100 ms | partial body released | env `PRXWAF_RESPONSE_INSPECT_FLUSH_MS` |
+| Rule download | 30 s / 10 s connect | load fails, existing rules retained | no |
+| IP feed fetch | 60 s / 10 s connect, 50 MiB cap | feed skipped this cycle | interval only |
+| Notification webhook / SMTP | 10 s | delivery recorded failed | no |
+| ACME order / download polls | 60 s deadline each | order abandoned, status written | no |
+| Cluster election | 150–300 ms randomised | re-election | `cluster.election.*` |
+
+**The AppSec timeout is the one to plan around**: it is awaited inline on every
+request (`crates/waf-engine/src/engine.rs:430`). A wedged AppSec engine adds up
+to 500 ms to *all* traffic, and with the default `allow` fallback the requests
+are then let through unexamined. Set `appsec_timeout_ms` against your latency
+budget, not against AppSec's typical response time.
+
+### 5.3 Concurrency — the throughput ceiling
+
+`crates/prx-waf/src/main.rs` used to call `Server::new(None)`, so Pingora fell
+back to `ServerConf::default()`, which sets **`threads: 1`**
+(`pingora-core-0.9.0/src/server/configuration/mod.rs:236`), and the proxy
+service was added with a bare `add_tcp` and no thread override. The data path
+therefore ran on a single worker thread on every machine, with no configuration
+key to change it: measured under saturation, the process held 13 OS threads and
+consumed **0.99 cores** on a 16-core host.
+
+**`[proxy] worker_threads` now sizes it** (`crates/waf-common/src/config.rs`,
+resolved by `ProxyConfig::worker_thread_plan`, written onto `ServerConf::threads`
+in `main.rs`). Unset — the shipped default — it follows
+`std::thread::available_parallelism`, i.e. the cgroup CPU quota and CPU affinity
+mask this process actually has, not the host's core count; `0` says that
+explicitly; `N > 0` fixes it. The effective count and its origin are logged at
+startup, and a single-threaded data plane on a wider host is a startup `WARN`.
+
+[`tests/perf/RESULTS.md`](../tests/perf/RESULTS.md) has now been re-recorded on
+the shipped default and its tables are multi-threaded throughout. On four
+Pingora workers pinned to CPUs 0–3 the process consumes **3.88 cores** against
+0.99 single-threaded, and proxy-only throughput on a small GET goes from 24,987
+to 58,078 rps. The gain is real and **sublinear**, and part of the reason is
+already visible in the CPU column rather than needing to be guessed at:
+per-request cost rises from 40 to 67 µs, so the multi-threaded runtime costs
+roughly **+68% CPU per request**. How much of the remaining shortfall is SMT —
+CPUs 0–3 are two physical cores, not four — and how much is contention has
+**not** been separated; the controlled `worker_threads` = 1 / 2 / 4 sweep is
+listed there under what was not measured.
+
+One consequence of the wider data plane is not an improvement, and §4 of that
+page now carries it: because blocked requests are generated 2–3× faster while
+the 20-connection database pool behind them did not change, ten seconds of
+attack traffic now grows the process to **~4 GiB** where the single-threaded
+measurement recorded 420–750 MiB.
+
+Two consequences survive the change. The count is still **static** — there is no
+autoscaling, so a machine that grows CPUs needs a restart to use them — and
+every per-thread stall (§5.1: an upstream that accepts and goes silent) still
+consumes one of exactly `worker_threads` slots. A bigger data plane raises the
+number of connections needed to wedge it; it does not bound them.
+
+There is likewise **no configurable connection-concurrency limit** for the proxy
+listener, and no `quinn::TransportConfig` for HTTP/3 — no `max_idle_timeout`,
+no `max_concurrent_bidi_streams`, no `receive_window`. HTTP/3 does set
+`max_early_data_size = u32::MAX` (`crates/gateway/src/http3.rs:106`), which is
+permissive 0-RTT and carries the usual replay surface.
+
+Database pool: `storage.max_connections = 20`
+(`configs/default.toml:10`).
+
+### 5.4 Retry and backoff
+
+* Cluster transport reconnect: exponential 500 ms → 30 s, resets on success
+  (`waf-cluster/src/transport/client.rs:22,24,148-162`). **No jitter** — workers
+  that lose the main simultaneously retry in lockstep.
+* **CrowdSec LAPI poll has no backoff**: a down LAPI is retried every
+  `update_frequency_secs` (default 10 s) forever
+  (`crowdsec/sync.rs:53,197-200`), each attempt carrying a 10 s client timeout,
+  so attempts can overlap.
+* Community blocklist and IP feeds: fixed interval, no backoff. A community
+  server returning perpetually mismatched versions makes every cycle a full
+  re-pull, up to the 8 MiB response cap
+  (`community/blocklist.rs:498-508`, `:23`).
+* Upstream: **no retry logic at all**, so no amplification.
+
+---
+
+## 6. Dimensions with no bound
+
+These are gaps, listed so nobody has to discover them during an incident. They
+are recorded here as findings; none has been changed by this document.
+
+1. ~~**No upstream connect/read/write timeout.** No config key exists.~~
+   **Now configurable, still off by default** (§5.1). `[proxy.upstream_timeouts]`
+   bounds connect / total-connect / read / write / idle, each `0` = unlimited and
+   all five `0` as shipped — so an install that does not set them keeps the
+   unbounded behaviour verbatim, and this stays the most consequential entry on
+   the list for everyone who leaves it alone. Turning `read_ms` on cuts idle
+   streams (SSE, WebSocket) unless `stream_exempt` is also on, which is itself
+   opt-out-able by any client that sends the right header. Read §5.1 before
+   setting a value.
+2. ~~**HTTP/3 upstream client has no timeout at all.**~~ **Now covered by the
+   same `[proxy.upstream_timeouts]`** (§5.1), and so it inherits entry 1's
+   caveat: off by default, therefore still unbounded for anyone who leaves it
+   alone. Two residual gaps are specific to H3 and remain even when the block
+   *is* set: `write_ms` has no reqwest equivalent and is not enforced (a startup
+   `WARN` says so), and `idle_ms = 0` means reqwest's 90 s pool default rather
+   than unlimited.
+3. ~~**Proxy is single-threaded and not configurable** (§5.3).~~ **Now sized by
+   `[proxy] worker_threads`**, defaulting to the CPUs the process may use
+   (§5.3). The count is static — chosen at startup, never adjusted — and each
+   thread is still individually stallable by a silent upstream (§5.1).
+4. **No proxy connection-concurrency limit**, and no QUIC transport config
+   (§5.3).
+5. **Response cache byte budget is not enforced** — nominal 256 MB, worst case
+   ~32 GiB (§4.1).
+6. **CrowdSec decision cache is unbounded**, with an O(n) linear CIDR scan per
+   request (§4.2).
+7. **Per-IP rate-limit maps are capped only once per minute**, and the
+   enforcement is an O(n log n) full-map sort (§4.3).
+8. **No regex compile-size, DFA-size or match timeout anywhere.** Every regex is
+   built with a bare `Regex::new` — 15 call sites — so the `regex` crate's
+   implicit 10 MB default applies and was never chosen. Operator-supplied custom
+   rule patterns are compiled with no complexity or length cap
+   (`crates/waf-engine/src/rules/engine.rs:393-395`). The `regex` crate is
+   linear-time, so runtime is bounded by input size (§2), but compile-time
+   memory is not bounded by anything deliberate.
+9. **No cap on the total number of distinct header names.** The per-name limits
+   in §1.1 are the only header bounds; `fold_request_headers`
+   (`context.rs:73`) iterates every entry with no counter.
+10. **No URI/path length limit and no 414 path.** No cap found in
+    `crates/gateway/` or `crates/waf-engine/`.
+11. **No query-string length or parameter-count cap at the gateway.** Bounded
+    only downstream by `max_field_input_bytes` (16 KiB/field) and the folding
+    `MAX_FORM_ARGS = 256`.
+12. **No multipart part-payload, part-name or filename length caps** — bounded
+    only transitively by the 64 KiB window the parser is handed.
+13. ~~**`crowdsec.fallback_action` is documented and parsed but never read by
+    the bouncer.**~~ **Fixed.** The bouncer check was a pure cache lookup whose
+    `Option<DetectionResult>` could not distinguish "this IP is clean" from "I
+    never got the ban list", so there was nothing for the setting to be applied
+    to. It is now wired: the sync task publishes a degraded flag
+    (`crates/waf-engine/src/crowdsec/health.rs`) that
+    `CrowdSecChecker::fallback_for_miss`
+    (`crates/waf-engine/src/crowdsec/checker.rs:57-71`) reads, and the engine
+    applies `block` / `log` / `allow` at
+    `crates/waf-engine/src/engine.rs:983-1010`. **Degraded means the cache is
+    empty *and* LAPI could not be reached** — a pull that fails while decisions
+    are still cached is stale, not blind, and deliberately does not trigger the
+    fallback. The default is still `allow`, so nothing changes unless the
+    setting is changed. `persist_decisions = true` remains the mitigation that
+    keeps the cache populated in the first place, and is what keeps
+    `fallback_action = "block"` from firing on every restart.
+14. **`cluster.sync.events_queue_size` (default 10 000) is a dead knob** —
+    declared at `crates/waf-common/src/config.rs:1499`, never read. The
+    documented "drop oldest past this bound" behaviour does not exist.
+15. ~~**Queue drop counters are log-only, never exported as metrics** (§3).~~
+    **Fixed.** Every drop in §3 now increments
+    `prxwaf_budget_events_total{subsystem="queue"}`, including the cluster peer
+    channel, which was neither counted nor logged. See §8 for the full mapping.
+16. **`SpentTokenRegistry` capacity is unverified** — no non-test caller of
+    `SpentTokenRegistry::new` (`waf-cluster/src/crypto/token.rs:181`) was found,
+    so its live capacity could not be established from source.
+
+---
+
+## 8. Every limit, and the counter that says it bound
+
+The tables above answer "what happens when an attacker reaches this". This one
+answers the operator's next question: **how do I know it happened?**
+
+All of these are the same metric family. The label pair identifies the limit:
+
+```
+prxwaf_budget_events_total{subsystem="...", limit="..."}
+```
+
+The mapping is deliberately **total** — the enum that drives the exposition is
+this table, so a limit that grows an exceed behaviour and gains no counter is
+visible in a diff. See [`docs/metrics.md`](metrics.md) for the endpoint, the
+cardinality budget and the rest of what is exported.
+
+### The limits that reject (§1.1)
+
+| Limit | Behaviour | `subsystem` | `limit` |
+|---|---|---|---|
+| `MAX_HEADER_VALUES_PER_NAME` (431) | reject | `request_headers` | `values_per_name` |
+| `MAX_FOLDED_HEADER_BYTES` (431) | reject | `request_headers` | `folded_bytes` |
+| Duplicate `Host` (400) | reject | `request_headers` | `duplicate_host` |
+| Authority contradicts `Host` (400) | reject | `request_headers` | `contradicted_authority` |
+| Request target neither origin-form nor absolute-form (400) | reject | `request_headers` | `unsupported_request_target` |
+
+Since Pingora 0.9 parses absolute-form request targets (`GET http://host/x
+HTTP/1.1`), the two rows above are the refusals of one rule set that also
+routes: `Host` alone routes, an absolute-form authority alone routes, a
+byte-unequal pair is refused (Pingora refuses it first, in `read_request`; the
+WAF's row is defence in depth and is pinned by unit test, since no request on
+the wire reaches it today), and any other target form is refused. A routed
+absolute-form request is rewritten to origin-form before it is written to the
+origin, and the upstream request is given `Host` = the routed authority when
+the client sent none, so the origin receives exactly the path the detectors
+inspected (`crates/gateway/src/authority.rs`, `rewrite_absolute_form_to_origin`).
+| `MAX_INSPECTED_BODY_BYTES`, `OVERFLOW=reject` (413) | reject | `request_body` | `inspect_ceiling_reject` |
+| `MAX_INSPECTED_BODY_BYTES`, `OVERFLOW=log` | **skip** | `request_body` | `inspect_ceiling_forward` |
+| `MAX_H3_REQUEST_BODY` (413) | reject | `http3_body` | `buffer_ceiling` |
+
+The `OVERFLOW=log` row is the one this section existed to complain about: §1.1
+recorded it as emitting a `warn!` and **no counter**, so an operator who had
+chosen the fail-open posture could not alert on how much traffic was being
+forwarded unscanned. They can now.
+
+### Inspection windows (§1.2)
+
+| Limit | Behaviour | `subsystem` | `limit` |
+|---|---|---|---|
+| `MAX_INSPECTED_RESPONSE_BYTES` | truncate | `response_body` | `inspect_ceiling` |
+
+Latched, so one oversized response contributes one, not one per chunk.
+
+`BODY_PREVIEW_LIMIT` / `BODY_WINDOW_OVERLAP` / `RESPONSE_WINDOW_*` have no
+counters and need none: they bound peak memory, not coverage, and cannot be
+"exceeded" in a way that loses inspection.
+
+### Parsers (§1.3)
+
+| Limit | Behaviour | `subsystem` | `limit` |
+|---|---|---|---|
+| `MAX_BOUNDARY_LEN` | envelope not parsed | `multipart` | `boundary_len` |
+| `MAX_PARTS` | remainder → whole-body | `multipart` | `parts` |
+| `MAX_PART_HEADER_BYTES` | part dropped whole | `multipart` | `part_header_bytes` |
+| `MAX_PART_HEADER_LINES` | part dropped whole | `multipart` | `part_header_lines` |
+| `MAX_BODY_BYTES` (JSON) | processor skipped | `crs_body_processor` | `json_body_bytes` |
+| `MAX_BODY_BYTES` (XML) | processor skipped | `crs_body_processor` | `xml_body_bytes` |
+| `MAX_PARSE_INPUT_DEPTH` | parse declined | `crs_body_processor` | `json_parse_input_depth` |
+| `MAX_JSON_DEPTH` | subtree not descended | `crs_body_processor` | `json_depth` |
+| `MAX_JSON_ARGS` / `MAX_JSON_NODES` | walk breaks | `crs_body_processor` | `json_args` |
+| `MAX_XML_EVENTS` | reader stops | `crs_body_processor` | `xml_events` |
+| `MAX_XML_TEXT_BYTES` | truncate | `crs_body_processor` | `xml_text_bytes` |
+| `MAX_XML_ATTRS` | attributes dropped | `crs_body_processor` | `xml_attrs` |
+| `MAX_FORM_ARGS` | remainder folded anonymous | `crs_body_processor` | `form_args` |
+| `MAX_EXTRACT_INPUT_BYTES` | extraction skipped | `lane2_extract` | `input_bytes` |
+| `MAX_GRAPHQL_RAW_OPENS` | parse declined | `lane2_extract` | `graphql_raw_opens` |
+| `AST_MAX_INPUT_BYTES`, `MAX_AST_NESTING`, `SHELL_AST_MAX_INPUT_BYTES`, `SHELL_MAX_NESTING_DEPTH`, `XSS_MAX_INPUT_BYTES` | detector declines the view | `lane2_detector` | `input_cap` |
+
+Two notes on the two rows that share a counter with something else.
+
+`MAX_JSON_ARGS` and `MAX_JSON_NODES` are one condition in the source and one
+counter here. They are the same event from an operator's point of view — the
+JSON walk stopped early and members are missing — and the remedy is the same.
+
+The five Lane 2 detector caps share `lane2_detector/input_cap` and are
+deliberately **not** counted as `degraded`. They are per-view: the lane still
+scores that view from its other detectors, so the request is not blind. It is
+still a view one detector never saw, which previously had no signal of any kind.
+
+`MAX_DECODE_PASSES` (§1.3, decode loops) has **no counter**. The reason is not
+that exhausting it costs nothing — §2.1 shows on Lane 2 that a payload wrapped
+one layer past the cap is not weakly inspected but wholly missed, and Lane 1's
+loop has the same shape at five passes. The reason is that Lane 1 has no
+`degraded` channel and no per-request budget state to hang one on: its detectors
+return a verdict, not an inspection record. Counting the refusal without being
+able to mark the verdict would produce a number nobody could act on per request.
+Stated here rather than left as an apparent gap; closing it means giving Lane 1
+a degradation channel, which is a larger change than a counter.
+
+`SCANNED_HEADERS` (§1.4) has no counter and cannot have one: it is a permanent
+coverage boundary, not a threshold, so there is no moment at which it "binds".
+
+### The configurable budgets (§2)
+
+| Key | `subsystem` | `limit` |
+|---|---|---|
+| `max_fields_per_phase` | `lane2_budget` | `fields_per_phase` |
+| `max_field_input_bytes` | `lane2_budget` | `field_input_bytes` |
+| `max_ast_attempts_per_request` | `lane2_budget` | `ast_attempts` |
+| `max_ast_input_bytes_total` | `lane2_budget` | `ast_input_bytes` |
+| `max_html_parse_attempts_per_request` | `lane2_budget` | `html_parse_attempts` |
+| `max_html_parse_input_bytes_total` | `lane2_budget` | `html_parse_input_bytes` |
+| `max_views_per_field` | `lane2_budget` | `views_per_field` |
+| `max_tokens_per_view` | `lane2_budget` | `tokens_per_view` |
+| `max_decode_rounds` | `lane2_budget` | `decode_rounds` |
+| `max_preprocess_output_bytes_total` | `lane2_budget` | `preprocess_output_bytes` |
+| `[content_security.lane1] max_body_bytes` | `lane1_body` | `max_body_bytes` |
+
+The three loop-enforced `lane2_budget` rows count **events**, not requests:
+`tokens_per_view` counts views truncated, so a field whose four views each lose
+tokens raises it four times; `views_per_field` counts refusals, so one field can
+raise it several times; `decode_rounds` counts refusals too, at most one per
+field that exhausts its rounds. The first two were added in `v0.2.91` and the
+third in `v0.2.146`; before that they were the hole this table's earlier
+revision described — enforced in the preprocessor's loops rather than through
+`try_take_*`, so they narrowed inspection without setting `degraded` and without
+a counter. §2.1 states what each one deliberately stays quiet about.
+
+**Every configurable Lane 2 key is now counted.** `max_decode_rounds` was the
+last exception, on the argument that exhausting it leaves the field inspected
+with a residual encoded layer rather than uninspected — the argument this section
+still makes for `MAX_DECODE_PASSES` above, which has no `degraded` channel to
+report through in any case. §2.1 has the payload that refutes it for Lane 2. The
+other uncounted key this paragraph used to name, `max_list_items`, has been
+removed from the config entirely (§2.1) — a metric could never be added to a
+limit that did not exist.
+
+Every row above also raises `prxwaf_degraded_requests_total`, which counts
+**requests** while the rows above count **events**. Read the first for "how many
+requests were partly uninspected" and the second for "which bound did it".
+
+`lane1_body/max_body_bytes` counts **detector invocations**, not requests: one
+oversized request contributes up to four per body window (four detectors, each
+collecting its own targets). Read it as a rate signal.
+
+### Queues and background sinks (§3)
+
+| Sink | `subsystem` | `limit` |
+|---|---|---|
+| `attack_logs` writes | `queue` | `attack_log` |
+| `security_events` writes | `queue` | `security_event` |
+| audit log | `queue` | `audit_log` |
+| semantic observations | `queue` | `semantic_observations` |
+| semantic events | `queue` | `semantic_events` |
+| notification bus | `queue` | `notifications` |
+| community reporter | `queue` | `community_reporter` |
+| cluster peer channel | `queue` | `cluster_peer` |
+
+§3 said "all drop counters are log-only… If audit completeness matters to you,
+this is the gap to close first", and the cluster peer channel was worse than
+that: neither counted nor logged, so a congested peer link could contribute to a
+spurious election without leaving a trace. All eight are now exported.
+
+The first two rows are new, and they are the ones to alert on: they count
+**enforced detections whose record was not written**. The request was still
+blocked — an attacker gains nothing by filling this queue except the ability to
+erase the evidence, which is exactly why it must not be silent. Alongside them,
+`prxwaf_queue_depth{queue="attack_log"|"security_event"}` shows the backlog
+before any of it is given up, and `prxwaf_db_pool` says whether the connection
+pool is the reason.
+
+The DB event broadcast (`waf-storage/src/db.rs`) is **not** counted. It is a
+`tokio::sync::broadcast`, where loss is reported to the *receiver* as a lag
+error rather than to the sender at send time; counting it correctly means
+counting it in each subscriber, which is a different change.
+
+The rules hot-reload channel is unbounded and has nothing to count.
+
+### Caches (§4)
+
+| Limit | `subsystem` | `limit` |
+|---|---|---|
+| per-entry admission cap (`CACHE_BODY_LIMIT`, `MAX_ENTRY_FRACTION`) | `response_cache` | `entry_bytes` |
+| size-pressure eviction | `response_cache` | `total_bytes` |
+
+The CrowdSec decision cache (§4.2) and the per-IP rate-limit maps (§4.3) have no
+counters, because they have no bound to exceed — that is the finding, and it is
+§6 entries 6 and 7. A metric cannot be added to a limit that does not exist.
+
+### Timeouts and fail-open (§5)
+
+| Event | `subsystem` | `limit` |
+|---|---|---|
+| upstream connect timeout | `upstream_timeout` | `connect` |
+| upstream read timeout | `upstream_timeout` | `read` |
+| upstream write timeout | `upstream_timeout` | `write` |
+| `CrowdSec` `AppSec` did not answer in `appsec_timeout_ms` | `crowdsec` | `appsec_timeout` |
+| `CrowdSec` bouncer blind → `fallback_action` applied | `crowdsec` | `decision_cache_blind` |
+
+The `AppSec` row is the most consequential fail-open on the request path — the
+500 ms deadline is awaited inline on every request, and the default `allow`
+posture then forwards the request unexamined — and it previously had no signal
+at all.
+
+The remaining §5.2 timeouts (LAPI polls, health checks, rule downloads, IP feed
+fetches, ACME polls, cluster elections) are background work whose failure does
+not cost request-path coverage. They are not counted here.
+
+### Not counted, and why
+
+| §6 entry | Why there is no counter |
+|---|---|
+| 3, 4 — single-threaded proxy, no concurrency limit | fixed / no limit to exceed |
+| 6 — unbounded CrowdSec cache | no bound |
+| 7 — per-IP maps capped once a minute | the cap is an average, not an event |
+| 8 — no regex compile-size or match timeout | no limit exists |
+| 9 — no cap on distinct header names | no limit exists |
+| 10, 11, 12 — no URI, query or multipart payload length caps | no limit exists |
+| 14 — `cluster.sync.events_queue_size` is a dead knob | the behaviour does not exist |
+| 16 — `SpentTokenRegistry` capacity unverified | no live caller |
+
+---
+
+## 7. Operator checklist
+
+If you are deploying prx-waf, the short version:
+
+1. **Put a timeout on the upstream — prx-waf ships with none.**
+   `[proxy.upstream_timeouts]` now exists but every stage defaults to `0` =
+   unlimited, so out of the box the proxy still waits forever (§5.1). Either set
+   `connect_ms` / `total_connect_ms` (cheap, nothing legitimate takes seconds to
+   connect) and a `read_ms` sized **above** your slowest legitimate response and
+   above any SSE/WebSocket heartbeat interval — or give the upstream its own
+   liveness discipline, a load balancer with connect/read timeouts in front of
+   the origin or an origin that closes slow connections itself. `read_ms` cuts
+   idle streams; `stream_exempt = true` spares them but hands the exemption to
+   any client that sends `Accept: text/event-stream`.
+2. **Size for one core of proxy throughput per process.** On a Ryzen 9 5900HX
+   that is ~3,900 rps for a small GET and ~770 rps for a 1 KiB JSON POST
+   ([`tests/perf/RESULTS.md`](../tests/perf/RESULTS.md)). Horizontal scaling
+   (more processes / more nodes) is the only lever. Large bodies used to be far
+   worse than that — 47 rps for a 64 KiB upload — which is what the Lane 1 body
+   budget in item 7 now bounds; if you raise that budget to cover your uploads,
+   those figures come back. **Request-body size, not request rate, is what
+   will exhaust you** — budget against your upload traffic, not your average
+   RPS.
+3. **`cache.max_size_mb` is literal megabytes** — set it to the memory you are
+   willing to give cached responses and it will be respected (§4.1). It is no
+   longer "entries ÷ 16"; if you had set it low to compensate for that, raise
+   it. Watch `bytes_used` / `evictions` / `oversize_rejects` at
+   `GET /api/cache/stats`. Or set `cache.enabled = false` if you have a CDN in
+   front.
+4. **Keep `persist_decisions = true`** — it is what stops a restart with a dead
+   LAPI from serving with an empty decision cache. `crowdsec.fallback_action`
+   now works too (`allow` by default), but treat `block` with care: it refuses
+   *every* request whenever the cache is empty and LAPI is unreachable, which
+   turns a CrowdSec outage into a site outage. `appsec_failure_action` is
+   separate and also works.
+5. **Decide the body-overflow posture deliberately.** The default (413) is
+   fail-closed and correct for most deployments. `PRXWAF_BODY_INSPECT_OVERFLOW=log`
+   is a decision to stop inspecting past 10 MiB.
+6. **Know the 64 KiB structured-inspection boundary.** JSON/XML bodies past
+   64 KiB produce no structured targets. If your API takes large JSON, the
+   `ARGS_POST` rules are not protecting it. This boundary is visible in the
+   performance data too: the CRS layer gets *cheaper* on a 64 KiB multipart body
+   (+295 µs) than on a 1 KiB JSON one (+801 µs), precisely because it stopped
+   inspecting. With Lane 1 now bounded at the same 64 KiB, CRS is the layer that
+   costs the most on a body past it (+7,099 µs on 1 MiB).
+7. **Know that the Lane 1 body budget is on, at 64 KiB (§2.2).** Lane 1 is where
+   the time goes: unbounded, on a 64 KiB upload the native regex detectors cost
+   42.7 ms of CPU per request against Lane 2's 55 µs, and on a 1 MiB body 258 ms.
+   `[content_security.lane1] max_body_bytes = 65536` bounds it out of the box,
+   and neither answer is free:
+   * **as shipped**, a body larger than 64 KiB is not scanned by `sqli` / `xss` /
+     `rce` / `dir_traversal` at all. Not truncated: not scanned. CRS (past its
+     own 64 KiB structured cap), Lane 2 and the non-body surfaces still inspect
+     it, every skip is counted and WARNed, and the verdict is marked `degraded`.
+     If your application legitimately posts bodies larger than this, **raise the
+     number to just above them** — that restores Lane 1 coverage for your traffic
+     while still bounding what an attacker can spend;
+   * **`0` = unlimited** restores full coverage and the DoS with it: body size,
+     not request rate, becomes what exhausts you — **15 rps of 1 MiB bodies for
+     the whole process** (§5.3), attacker-chosen. Choose it only behind a rate
+     limiter or a body-size cap.
+
+   The per-host `sqli` / `xss` toggles remain the blunter alternative — they
+   remove the detector from *all* traffic, where the budget removes it only from
+   oversized bodies. (That those two detectors were 94% of Lane 1's cost was
+   measured on the unbounded, single-threaded tree and has not been re-measured;
+   see `tests/perf/RESULTS.md` under what was not measured.)
+8. **Alert on `prxwaf_budget_events_total`, not on log greps.** Every limit in
+   this document that skips, truncates, degrades or drops now has a counter on
+   `/metrics` (§8), including the queue drops that used to be visible only as a
+   WARN every 30 seconds. The three worth a rule on day one are
+   `{subsystem="lane1_body"}` (bodies your four native detectors are not
+   reading), `{subsystem="crs_body_processor", limit="json_body_bytes"}` (JSON
+   your `ARGS_POST` rules are not protecting) and any `{subsystem="queue"}`
+   (records you are losing). The endpoint is on by default on
+   `127.0.0.1:9127`; see [`docs/metrics.md`](metrics.md).
+9. **Expect memory to grow under attack, and budget in gigabytes.** Ten seconds
+   of blocked traffic took the shipping posture from 106 MiB to **4,065 MiB** in
+   measurement, because every block writes to the database and the pool behind
+   those writes is 20 connections. This got an order of magnitude worse when the
+   data plane went multi-threaded — the single-threaded measurement recorded
+   420–750 MiB — since blocked requests are now produced 2–3× faster and the
+   drain rate did not change. Where it settles is not established. Give the
+   process a memory limit and alert on it.

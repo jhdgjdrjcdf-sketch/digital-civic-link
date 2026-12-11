@@ -15,8 +15,8 @@ from src.db.base import Base
 logger = logging.getLogger(__name__)
 
 # Global engine instance
-engine: AsyncEngine = None
-async_session_factory: async_sessionmaker = None
+engine: AsyncEngine | None = None
+async_session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
 async def create_db_engine() -> None:
@@ -25,6 +25,9 @@ async def create_db_engine() -> None:
     """
     global engine, async_session_factory
     
+    if engine is not None:
+        return
+
     logger.info("Creating database engine")
     engine = create_async_engine(
         str(settings.DATABASE_URI),
@@ -43,11 +46,13 @@ async def dispose_db_engine() -> None:
     """
     Close database connections
     """
-    global engine
+    global engine, async_session_factory
     
     if engine:
         logger.info("Closing database connections")
         await engine.dispose()
+        engine = None
+        async_session_factory = None
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -57,15 +62,17 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     if async_session_factory is None:
         await create_db_engine()
         
-    async with async_session_factory() as session:
+    session_factory = async_session_factory
+    if session_factory is None:
+        raise RuntimeError("Database session factory was not initialized")
+
+    async with session_factory() as session:
         try:
             yield session
             await session.commit()
-        except Exception as e:
+        except BaseException:
             await session.rollback()
-            raise e
-        finally:
-            await session.close()
+            raise
 
 
 async def init_db() -> None:
@@ -78,5 +85,8 @@ async def init_db() -> None:
         await create_db_engine()
     
     logger.info("Creating database tables")
+    if engine is None:
+        raise RuntimeError("Database engine was not initialized")
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

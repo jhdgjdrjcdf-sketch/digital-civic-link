@@ -200,3 +200,13 @@ async def test_search_items(client: AsyncClient, test_db: AsyncSession) -> None:
     # Verify item names
     names = [item["name"] for item in data]
     assert "Special Widget" in names
+    assert "Regular Item" in names
+    assert "Another Item" not in names
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_whitespace_query(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/items/search/?q=%20%20")
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Search query must contain non-whitespace characters"

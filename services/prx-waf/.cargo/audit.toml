@@ -1,0 +1,77 @@
+# Audit policy for prx-waf.
+#
+# THIS FILE IS NOT THE SOURCE OF TRUTH. Every exemption is argued in `deny.toml`
+# under `[advisories] ignore`, with the evidence, a `review-by:` date and a
+# `remove-when:` condition. cargo-audit cannot read deny.toml and offers no
+# include mechanism, so the ID list below is a forced duplicate — keep it byte-
+# for-byte in sync with the IDs in deny.toml and put the reasoning THERE, not
+# here. The "Ignore expiry review" job in .github/workflows/sec-audit.yml fails
+# the build if the two sets diverge.
+#
+# Why the two files used to disagree: cargo-audit only *denies* what
+# `severity_threshold` + `[output] deny` select (vulnerabilities and
+# `unmaintained`), while cargo-deny additionally fails on `unsound = "workspace"`.
+# Advisories that are unsound-only therefore had to be listed in deny.toml but
+# were invisible to cargo-audit, and the lists drifted apart. Syncing the IDs
+# unconditionally is harmless — an ID cargo-audit never raises is simply inert —
+# and it removes the drift.
+#
+# Re-verified against the live tree on 2026-12-08 with cargo-audit 0.23.0 and
+# cargo-deny 0.22.2 (the version pinned by cargo-deny-action@v2).
+#
+# RUSTSEC-2023-0071 (rsa 0.9.10, Marvin timing sidechannel) was dropped from
+# this list on 2026-07-30: jsonwebtoken now uses its `aws_lc_rs` backend rather
+# than `rust_crypto`, which was the sole path to the crate, and `cargo tree -i
+# rsa` no longer matches anything. There is nothing left to exempt.
+#
+# RUSTSEC-2024-0437 (protobuf v2, via pingora-core -> prometheus 0.13) and
+# RUSTSEC-2025-0069 (daemonize, via pingora-core) were dropped from this list on
+# 2026-09-15: pingora-core 0.9.0 depends on neither crate (prometheus moved to
+# the optional pingora-prometheus crate, daemonize was replaced by daemonix) and
+# `cargo tree -i` no longer matches either. Evidence in deny.toml.
+#
+# Current entries — full reasoning in deny.toml:
+#   RUSTSEC-2024-0388  derivative 2.2.0 unmaintained, via pingora-core 0.9.1
+#                      (build-time derive macro only).
+#   RUSTSEC-2025-0134  rustls-pemfile 2.2.0 unmaintained (repository archived),
+#                      via pingora-rustls 0.9.1 — both directly and through
+#                      rustls-native-certs 0.7.3. Arrived with the
+#                      `pingora-core/rustls` feature, without which the proxy
+#                      cannot terminate TLS. No upgrade exists; the alternative
+#                      pingora TLS backends pull openssl-sys, which deny.toml
+#                      bans by name.
+#   RUSTSEC-2026-0543  chrono 0.4.45 unmaintained notice; direct and transitive
+#                      (sqlx-core, pingora-core), no safe upgrade.
+#   RUSTSEC-2024-0449  unsafe-libyaml 0.2.11 unmaintained, via Pingora's
+#                      serde_yaml and waf-engine's serde_yaml_ng.
+#   RUSTSEC-2026-0620  curve25519-dalek 4.1.3, AVX-512 backend only, compiled
+#                      only by a nightly compiler (releases use stable); sole
+#                      user is the community blocklist signature check; fix is
+#                      the ed25519-dalek 3 migration (follow-up batch).
+#
+# RUSTSEC-2026-0249 (smartstring) was dropped on 2026-12-08: the advisory was
+# withdrawn upstream on 2026-12-03.
+[advisories]
+ignore = [
+    "RUSTSEC-2024-0388",
+    "RUSTSEC-2025-0134",
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2024-0449",
+    "RUSTSEC-2026-0620",
+]
+informational_warnings = ["unmaintained"]
+severity_threshold = "low"
+
+[database]
+fetch = true
+stale = false
+
+[output]
+deny = ["unmaintained"]
+format = "terminal"
+quiet = false
+show_tree = true
+
+[yanked]
+enabled = true
+update_index = true

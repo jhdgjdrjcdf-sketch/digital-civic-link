@@ -2,17 +2,18 @@
 Background task definitions using Dramatiq
 """
 import logging
-import time
-import uuid
-from typing import Dict, List, Optional, Union
+from typing import Dict, NoReturn, Optional
 
 import dramatiq
 from dramatiq.middleware import Middleware
 
-from src.core.config import settings
-
 
 logger = logging.getLogger(__name__)
+
+
+def _raise_unimplemented(job_name: str) -> NoReturn:
+    logger.warning("Background job '%s' is a placeholder and is not implemented", job_name)
+    raise NotImplementedError(f"Background job '{job_name}' is not implemented")
 
 
 @dramatiq.actor(
@@ -24,33 +25,7 @@ def process_item(
     item_id: str,
     options: Optional[Dict] = None,
 ) -> Dict:
-    """
-    Example background task that processes an item.
-    
-    Args:
-        item_id: The ID of the item to process
-        options: Optional processing options
-    
-    Returns:
-        A dictionary with the processing results
-    """
-    logger.info(f"Processing item {item_id}")
-    
-    # Simulate some processing work
-    time.sleep(2)
-    
-    # Example result
-    result = {
-        "item_id": item_id,
-        "processed": True,
-        "timestamp": time.time(),
-    }
-    
-    if options:
-        result["options_used"] = options
-    
-    logger.info(f"Finished processing item {item_id}")
-    return result
+    _raise_unimplemented("process_item")
 
 
 @dramatiq.actor(
@@ -63,45 +38,17 @@ def generate_report(
     filters: Optional[Dict] = None,
     user_id: Optional[str] = None,
 ) -> str:
-    """
-    Example long-running task that generates a report.
-    
-    Args:
-        report_type: The type of report to generate
-        filters: Optional filters to apply to the report
-        user_id: Optional ID of the user requesting the report
-    
-    Returns:
-        A string with the report ID or location
-    """
-    logger.info(f"Generating {report_type} report for user {user_id}")
-    
-    # Simulate a long task
-    time.sleep(10)
-    
-    # Generate a unique report ID
-    report_id = str(uuid.uuid4())
-    
-    logger.info(f"Finished generating report {report_id}")
-    return f"report:{report_id}"
+    _raise_unimplemented("generate_report")
 
 
 @dramatiq.actor(queue_name="emails")
 def send_welcome_email(user_email: str, user_name: str) -> None:
-    """Send welcome email to new users"""
-    logger.info(f"Sending welcome email to {user_email}")
-    # Email sending logic would go here
-    time.sleep(1)
-    logger.info(f"Sent welcome email to {user_email}")
+    _raise_unimplemented("send_welcome_email")
 
 
 @dramatiq.actor(queue_name="emails")
 def send_notification_email(user_email: str, subject: str, content: str) -> None:
-    """Send notification email to users"""
-    logger.info(f"Sending notification email to {user_email}: {subject}")
-    # Email sending logic would go here
-    time.sleep(0.5)
-    logger.info(f"Sent notification email to {user_email}")
+    _raise_unimplemented("send_notification_email")
 
 
 # Example of setting up a task group with middleware
@@ -114,10 +61,7 @@ email_group = dramatiq.group([
 # Example of a task with message hooks - using middleware instead of direct hooks
 @dramatiq.actor
 def data_processing_pipeline(data_id: str) -> None:
-    """Process data through a pipeline with hooks"""
-    logger.info(f"Starting data pipeline for {data_id}")
-    time.sleep(2)
-    logger.info(f"Completed data pipeline for {data_id}")
+    _raise_unimplemented("data_processing_pipeline")
 
 
 # Define a custom middleware for hooks instead of using direct method decorators
@@ -132,9 +76,9 @@ class PipelineMiddleware(Middleware):
     def after_process_message(self, broker, message, *, result=None, exception=None):
         if message.actor_name == "data_processing_pipeline":
             if exception is None:
-                logger.info(f"After pipeline hook: {message.args}, result: {result}")
+                logger.warning("Pipeline placeholder unexpectedly returned successfully")
             else:
-                logger.error(f"Pipeline error: {message.args}, exception: {str(exception)}")
+                logger.warning("Pipeline placeholder execution failed")
 
 
 # Note: To use this middleware, register it with your broker in worker.py:

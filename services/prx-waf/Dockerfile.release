@@ -1,0 +1,72 @@
+# Runtime image for a tagged release. Built only by the `publish-image` job in
+# .github/workflows/release.yml.
+#
+# It does not compile anything. The binary it installs is the one the `build`
+# job already produced, stripped, tarred, checksummed and signed — unpacked
+# into dist/linux/<arch>/prx-waf before this file is invoked. Rebuilding from
+# source here would produce a different binary than the one the release
+# signatures and provenance cover, and would multiply the release wall clock by
+# the cost of two more full cargo builds.
+#
+# For a local development image built from your own `cargo build --release`
+# output, use Dockerfile.prebuilt (see docker-compose.build.yml).
+
+# trixie, not bookworm, and the difference is not cosmetic: the `build` job
+# links against the glibc on GitHub's ubuntu-latest runner (2.39 as of Ubuntu
+# 24.04), and glibc guarantees forward compatibility only. bookworm ships 2.36,
+# so the same binary that passes every gate in CI dies at exec time with
+# "version `GLIBC_2.38' not found" — verified locally against bookworm-slim.
+# Raising the runner's glibc floor means raising this base image with it.
+FROM debian:trixie-slim
+
+# buildx sets this per platform when building the manifest list, which is what
+# lets one Dockerfile pick the right prebuilt binary for each architecture.
+ARG TARGETARCH
+
+# The binary links only libc, libgcc and libm (no openssl-sys, no aws-lc-sys in
+# the dependency tree), so the runtime needs nothing beyond the base image plus
+# root certificates for outbound TLS. curl is here for the health check the
+# orchestrator runs *inside* this container — see the note above CMD.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --chmod=0755 dist/linux/${TARGETARCH}/prx-waf /usr/local/bin/prx-waf
+
+# Same payload as the release tarball, minus the docs. The admin UI is not
+# copied: rust-embed compiles web/admin-ui/dist into the binary at build time,
+# so a copy on disk would be a second, unread version of it.
+COPY configs/    /app/configs/
+COPY rules/      /app/rules/
+COPY migrations/ /app/migrations/
+
+# The ip2region GeoIP databases are deliberately absent: 46 MB of data that is
+# not in the repository, updated on its own cadence and refreshable without a
+# new image. Fetch them at runtime with `prx-waf geoip download` into a mounted
+# /app/data.
+
+EXPOSE 80 443 9527
+
+# There is deliberately no HEALTHCHECK. This file carried one until it was
+# checked against a published image: HEALTHCHECK is a Docker extension, the OCI
+# image configuration only *reserves* the `Healthcheck` key without defining it,
+# and buildkit exports OCI media types for every image result by default. The
+# manifest at ghcr.io/openprx/prx-waf is an
+# application/vnd.oci.image.index.v1+json and no config under it has ever held a
+# healthcheck; podman says the same thing out loud ("HEALTHCHECK is not
+# supported for OCI image format and will be ignored"). The one escape hatch,
+# oci-mediatypes=false, is mutually exclusive with the annotations this release
+# attaches — buildkit fails the export with "cannot export annotations with
+# oci-mediatypes=false" — so keeping the instruction would trade a verifiable
+# annotated index for a field that most runtimes ignore anyway.
+#
+# Health checking therefore belongs to whatever starts the container.
+# docker-compose.yml and docker-compose.firedrill.yml each define one that
+# curls /health, and Kubernetes uses its own probes regardless of what an image
+# declares. A bare `docker run` gets no check unless it passes --health-cmd;
+# docs/RELEASING.md spells that out.
+
+CMD ["/usr/local/bin/prx-waf", "--config", "/app/configs/default.toml", "run"]

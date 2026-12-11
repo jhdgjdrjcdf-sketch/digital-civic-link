@@ -18,14 +18,14 @@ sys.path.append(str(BASE_DIR))
 
 # Import SQLAlchemy models and Alembic config
 from src.core.config import settings
-from src.db.base import Base
+from src.db import Base
 
 # This is the Alembic Config object
 config = context.config
 
-# Set the SQLAlchemy URL from settings
+# Set the SQLAlchemy URL from settings. Escape percent signs for ConfigParser.
 sqlalchemy_url = str(settings.DATABASE_URI)
-config.set_main_option("sqlalchemy.url", sqlalchemy_url)
+config.set_main_option("sqlalchemy.url", sqlalchemy_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging
 if config.config_file_name is not None:

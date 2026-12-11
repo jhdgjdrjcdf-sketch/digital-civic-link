@@ -68,15 +68,17 @@ fastapi-ignite/
 │   │   └── logging.py               # Logging configuration
 │   │
 │   ├── db/                          # Database models and sessions
-│   │   ├── base.py                  # Base SQLAlchemy models
-│   │   ├── session.py               # Database session management
+│   │   ├── Base.py                  # Base SQLAlchemy models
+│   │   ├── season.py                # Database engine and session management
 │   │   └── models/                  # SQLAlchemy models
+│   │       └── items.py             # Item ORM model
 │   │
 │   ├── schedulers/                  # Scheduled tasks
 │   │   ├── jobs.py                  # Scheduled job definitions
 │   │   └── scheduler.py             # APScheduler configuration
 │   │
-│   ├── schemas/                     # Pydantic schemas
+│   ├── schemes/                     # Pydantic schemas
+│   │   └── items.py                 # Item request and response schemas
 │   ├── services/                    # Business logic services
 │   ├── tasks/                       # Background tasks
 │   └── utils/                       # Utility functions
@@ -174,7 +176,7 @@ For VS Code users, here's a recommended `settings.json` configuration:
 
 ### Models
 
-SQLAlchemy models are defined in `src/db/models/`. Each model should inherit from the base classes in `src/db/base.py`:
+SQLAlchemy models are defined in `src/db/models/`. Each model should inherit from the base classes in `src/db/Base.py`:
 
 ```python
 from src.db.base import Base, TableNameMixin, TimestampMixin, UUIDMixin
@@ -203,11 +205,42 @@ We use Alembic for database migrations:
    alembic downgrade -1
    ```
 
+## API access and CORS
+
+Set a unique `API_KEY` environment variable to authorize privileged API
+operations. Requests that create, update, delete, or clear cached items must
+send that value in the `X-API-Key` header. The same key grants all privileged
+operations; per-user identities and roles are not implemented.
+
+Set `CORS_ORIGINS` to a JSON list or comma-separated list of exact frontend
+origins. Wildcard origins are rejected. Development defaults permit only
+localhost frontends; production deployments must configure their frontend
+origin explicitly.
+
+## Safe local testing
+
+Set `TEST_DATABASE_URL` only when database tests are needed. It must identify a
+dedicated PostgreSQL database on `localhost`, `127.0.0.1`, or `::1` whose name
+is `test`, starts with `test_`, or ends in `_test` (and is not named for
+production). If it is absent or does not pass those checks, database-backed
+tests are skipped; they never fall back to `DATABASE_URI`. Tests use an outer
+transaction and do not drop tables. The test application uses a memory cache
+and test-only API key.
+
+The `.env.example` values are for local development. Set a unique
+`POSTGRES_PASSWORD` before starting Compose; its Redis service is reached as
+`redis:6379`, while host processes use `localhost:6300`.
+
+The Dramatiq actors and scheduled report, cleanup, status, cache-TTL, and digest
+jobs are placeholders. Actors fail explicitly instead of claiming work
+completed. Placeholder scheduler registrations are disabled by default; do
+not enable `SCHEDULED_PLACEHOLDERS_ENABLED` until those jobs are implemented.
+
 ## API Development
 
 ### Creating a New API Endpoint
 
-1. **Define a Pydantic schema** in `src/schemas/`:
+1. **Define a Pydantic schema** in `src/schemes/`:
    ```python
    from pydantic import BaseModel, Field
 

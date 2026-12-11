@@ -1,6 +1,7 @@
 package dcl.museum
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.security.MessageDigest
 

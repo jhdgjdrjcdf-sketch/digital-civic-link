@@ -29,7 +29,6 @@ def create_start_app_handler() -> Callable[[], Awaitable[None]]:
         # Initialize the cache backend
         await init_cache_backend()
         logger.info(f"Cache backend initialized (type: {settings.CACHE_BACKEND_TYPE})")
-
         # Initialize scheduler if enabled in config and not in test mode
         if settings.ENV != "test" and settings.SCHEDULER_ENABLED:
             await init_scheduler()
@@ -49,7 +48,6 @@ def create_stop_app_handler() -> Callable[[], Awaitable[None]]:
         Cleanup services on application shutdown
         """
         logger.info("Executing application shutdown handler")
-
         # Shutdown scheduler if it was started
         if settings.ENV != "test" and settings.SCHEDULER_ENABLED:
             await shutdown_scheduler()
