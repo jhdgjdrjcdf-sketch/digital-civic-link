@@ -19,10 +19,21 @@ import {
 import heroImage from "@/assets/hero-new.jpg";
 import "@/homepage-refinement.css";
 import { AppShell } from "@/components/AppShell";
-import { EmptyState, ErrorState, LoadingList } from "@/components/States";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingList,
+} from "@/components/States";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
-import { formatDate, formatDateTime, relativeDays } from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  relativeDays,
+} from "@/lib/format";
+
+
+
 
 export function VirtualMuseumCard() {
   return (
@@ -43,16 +54,20 @@ export function VirtualMuseumCard() {
           </span>
         </div>
 
+<VirtualMuseumCard />
+
         <div className="relative mt-8">
           <p className="mb-2 text-xs font-medium tracking-widest text-[#C6A66B]">
             AL-FAW ZAKHO VIRTUAL MUSEUM
           </p>
 
-          <h2 className="text-2xl font-bold">متحف إنجازات التجمع</h2>
+          <h2 className="text-2xl font-bold">
+            متحف إنجازات التجمع
+          </h2>
 
           <p className="mt-3 max-w-lg text-sm leading-7 text-white/70">
-            اكتشف مسيرة التجمع وإنجازاته ووثائقه ومشاريعه من خلال تجربة افتراضية تفاعلية ثلاثية
-            الأبعاد.
+            اكتشف مسيرة التجمع وإنجازاته ووثائقه ومشاريعه
+            من خلال تجربة افتراضية تفاعلية ثلاثية الأبعاد.
           </p>
 
           <div className="mt-6 flex items-center gap-2 text-sm font-semibold text-[#8BC7A8]">
@@ -67,6 +82,8 @@ export function VirtualMuseumCard() {
     </Link>
   );
 }
+
+
 
 export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
@@ -84,7 +101,8 @@ export const Route = createFileRoute("/")({
       },
       {
         property: "og:description",
-        content: "One trusted channel for party news, events, consultations and transparency.",
+        content:
+          "One trusted channel for party news, events, consultations and transparency.",
       },
       { property: "og:url", content: "https://digital-civic-link.lovable.app/" },
     ],
@@ -220,7 +238,9 @@ function SectionHeading({
       <div>
         <span className="home-eyebrow">{eyebrow}</span>
         <h2 className="home-section-title">{title}</h2>
-        {description && <p className="home-section-description">{description}</p>}
+        {description && (
+          <p className="home-section-description">{description}</p>
+        )}
       </div>
 
       {to && (
@@ -238,45 +258,49 @@ function HomePage() {
 
   const lead = news.data?.[0];
   const rest = (news.data ?? []).slice(1, 4);
+  
+const openPoll = polls.data?.[0];
 
-  const openPoll = polls.data?.[0];
+const hasNews = Boolean(lead);
+const hasEvents = (events.data ?? []).length > 0;
+const hasPoll = Boolean(openPoll);
 
-  const hasNews = Boolean(lead);
-  const hasEvents = (events.data ?? []).length > 0;
-  const hasPoll = Boolean(openPoll);
-
-  const priorityItems = [
-    hasNews
-      ? {
-          label: "آخر الأخبار",
-          description: "تابع أحدث أخبار التجمع",
-          to: "/news" as const,
-          number: "01",
-        }
-      : null,
-    hasEvents
-      ? {
-          label: "الفعاليات القادمة",
-          description: "اكتشف مواعيد الأنشطة والاجتماعات",
-          to: "/events" as const,
-          number: "02",
-        }
-      : null,
-    hasPoll
-      ? {
-          label: "استطلاع مفتوح",
-          description: "شارك برأيك في الاستطلاع الحالي",
-          to: "/polls" as const,
-          number: "03",
-        }
-      : null,
-  ].filter((item) => item !== null);
+const priorityItems = [
+  hasNews
+    ? {
+        label: "آخر الأخبار",
+        description: "تابع أحدث أخبار التجمع",
+        to: "/news" as const,
+        number: "01",
+      }
+    : null,
+  hasEvents
+    ? {
+        label: "الفعاليات القادمة",
+        description: "اكتشف مواعيد الأنشطة والاجتماعات",
+        to: "/events" as const,
+        number: "02",
+      }
+    : null,
+  hasPoll
+    ? {
+        label: "استطلاع مفتوح",
+        description: "شارك برأيك في الاستطلاع الحالي",
+        to: "/polls" as const,
+        number: "03",
+      }
+    : null,
+].filter((item) => item !== null);
 
   return (
-    <AppShell wide flush>
+  <AppShell wide>
       <div className="home-glass" dir="rtl">
         <section className="home-hero">
-          <img src={heroImage} alt="تجمع الفاو زاخو" className="home-hero-image" />
+          <img
+            src={heroImage}
+            alt="تجمع الفاو زاخو"
+            className="home-hero-image"
+          />
 
           <div className="home-hero-overlay" />
           <div className="home-hero-glow" />
@@ -288,7 +312,9 @@ function HomePage() {
             </div>
 
             <div className="home-hero-copy">
-              <span className="home-hero-kicker">تجمع الفاو زاخو</span>
+              <span className="home-hero-kicker">
+                تجمع الفاو زاخو
+              </span>
 
               <h1>
                 ثورة فكر
@@ -297,8 +323,8 @@ function HomePage() {
               </h1>
 
               <p>
-                منصة تجمع المعرفة والحوار والمشاركة المجتمعية، وتفتح مساحة للتواصل والتطوير والعمل
-                المؤسسي.
+                منصة تجمع المعرفة والحوار والمشاركة المجتمعية،
+                وتفتح مساحة للتواصل والتطوير والعمل المؤسسي.
               </p>
 
               <div className="home-hero-actions">
@@ -320,30 +346,39 @@ function HomePage() {
           </div>
         </section>
 
-        {priorityItems.length > 0 && (
-          <section className="home-priority" aria-labelledby="home-priority-title">
-            <div className="home-priority-heading">
-              <span className="home-eyebrow">LIVE PLATFORM UPDATES</span>
-              <h2 id="home-priority-title">ما يستحق اهتمامك الآن</h2>
-              <p>الوصول السريع إلى المحتوى المتاح على المنصة.</p>
-            </div>
+{priorityItems.length > 0 && (
+  <section
+    className="home-priority"
+    aria-labelledby="home-priority-title"
+  >
+    <div className="home-priority-heading">
+      <span className="home-eyebrow">LIVE PLATFORM UPDATES</span>
+      <h2 id="home-priority-title">ما يستحق اهتمامك الآن</h2>
+      <p>الوصول السريع إلى المحتوى المتاح على المنصة.</p>
+    </div>
 
-            <div className="home-priority-list">
-              {priorityItems.map((item) => (
-                <Link key={item.to} to={item.to} className="home-priority-item">
-                  <span className="home-priority-number">{item.number}</span>
+    <div className="home-priority-list">
+      {priorityItems.map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="home-priority-item"
+        >
+          <span className="home-priority-number">
+            {item.number}
+          </span>
 
-                  <span className="home-priority-copy">
-                    <strong>{item.label}</strong>
-                    <small>{item.description}</small>
-                  </span>
+          <span className="home-priority-copy">
+            <strong>{item.label}</strong>
+            <small>{item.description}</small>
+          </span>
 
-                  <ArrowUpLeft size={18} />
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
+          <ArrowUpLeft size={18} />
+        </Link>
+      ))}
+    </div>
+  </section>
+)}
 
         <section className="home-section">
           <SectionHeading
@@ -354,9 +389,15 @@ function HomePage() {
 
           <div className="home-links-grid">
             {QUICK_LINKS.map((item) => (
-              <Link key={item.to} to={item.to} className="home-glass-card home-quick-card">
+              <Link
+                key={item.to}
+                to={item.to}
+                className="home-glass-card home-quick-card"
+              >
                 <div className="home-card-topline">
-                  <span className="home-card-number">{item.number}</span>
+                  <span className="home-card-number">
+                    {item.number}
+                  </span>
 
                   <span className="home-icon-wrap">
                     <item.icon size={21} strokeWidth={1.8} />
@@ -377,10 +418,6 @@ function HomePage() {
         </section>
 
         <section className="home-section">
-          <VirtualMuseumCard />
-        </section>
-
-        <section className="home-section">
           <SectionHeading
             eyebrow="LATEST UPDATES"
             title="آخر الأخبار"
@@ -391,7 +428,10 @@ function HomePage() {
           {news.isPending ? (
             <LoadingList rows={2} />
           ) : news.isError ? (
-            <ErrorState error={news.error} onRetry={() => void news.refetch()} />
+            <ErrorState
+              error={news.error}
+              onRetry={() => void news.refetch()}
+            />
           ) : !lead ? (
             <EmptyState
               title="لا توجد أخبار منشورة حالياً"
@@ -405,7 +445,9 @@ function HomePage() {
                 className="home-glass-card home-featured-news"
               >
                 <div className="home-featured-news-top">
-                  <Badge variant="secondary">{lead.category || "أخبار التجمع"}</Badge>
+                  <Badge variant="secondary">
+                    {lead.category || "أخبار التجمع"}
+                  </Badge>
 
                   <span className="home-featured-tag">
                     <Megaphone size={14} />
@@ -431,7 +473,9 @@ function HomePage() {
 
               <div className="home-news-list">
                 {rest.length === 0 ? (
-                  <div className="home-glass-card home-news-empty">لا توجد أخبار إضافية حالياً.</div>
+                  <div className="home-glass-card home-news-empty">
+                    لا توجد أخبار إضافية حالياً.
+                  </div>
                 ) : (
                   rest.map((item) => (
                     <Link
@@ -445,13 +489,18 @@ function HomePage() {
                       </div>
 
                       <div>
-                        <span className="home-news-category">{item.category || "أخبار"}</span>
+                        <span className="home-news-category">
+                          {item.category || "أخبار"}
+                        </span>
 
                         <h3>{item.title}</h3>
                         <p>{formatDate(item.published_at)}</p>
                       </div>
 
-                      <ArrowUpLeft className="home-news-item-arrow" size={17} />
+                      <ArrowUpLeft
+                        className="home-news-item-arrow"
+                        size={17}
+                      />
                     </Link>
                   ))
                 )}
@@ -471,7 +520,10 @@ function HomePage() {
           {events.isPending ? (
             <LoadingList rows={2} />
           ) : events.isError ? (
-            <ErrorState error={events.error} onRetry={() => void events.refetch()} />
+            <ErrorState
+              error={events.error}
+              onRetry={() => void events.refetch()}
+            />
           ) : (events.data ?? []).length === 0 ? (
             <EmptyState
               title="لا توجد فعاليات قادمة"
@@ -480,12 +532,17 @@ function HomePage() {
           ) : (
             <div className="home-events-grid">
               {events.data.map((item) => (
-                <article key={item.id} className="home-glass-card home-event-card">
+                <article
+                  key={item.id}
+                  className="home-glass-card home-event-card"
+                >
                   <div className="home-event-icon">
                     <CalendarDays size={21} />
                   </div>
 
-                  <Badge className="home-event-badge">{relativeDays(item.starts_at)}</Badge>
+                  <Badge className="home-event-badge">
+                    {relativeDays(item.starts_at)}
+                  </Badge>
 
                   <h3>{item.title}</h3>
 
@@ -515,7 +572,10 @@ function HomePage() {
               to="/polls"
             />
 
-            <Link to="/polls" className="home-glass-card home-poll-card">
+            <Link
+              to="/polls"
+              className="home-glass-card home-poll-card"
+            >
               <div className="home-poll-icon">
                 <BarChart3 size={24} />
               </div>
@@ -523,7 +583,9 @@ function HomePage() {
               <div className="home-poll-content">
                 <span>استطلاع مفتوح</span>
                 <h3>{openPoll.question}</h3>
-                <p>ينتهي في {formatDate(openPoll.ends_at)}</p>
+                <p>
+                  ينتهي في {formatDate(openPoll.ends_at)}
+                </p>
               </div>
 
               <div className="home-poll-action">
@@ -543,11 +605,14 @@ function HomePage() {
             <h2>رسالتنا</h2>
 
             <p>
-              نؤمن بأن الثقة العامة تُبنى بالصدق والخدمة والشفافية، وأن المشاركة الواعية والمعرفة
-              أساس مجتمع أكثر قوة وتماسكاً.
+              نؤمن بأن الثقة العامة تُبنى بالصدق والخدمة والشفافية،
+              وأن المشاركة الواعية والمعرفة أساس مجتمع أكثر قوة
+              وتماسكاً.
             </p>
 
-            <span className="home-mission-slogan">ثورة فكر · ثورة تصحيح</span>
+            <span className="home-mission-slogan">
+              ثورة فكر · ثورة تصحيح
+            </span>
           </div>
         </section>
 
@@ -558,4 +623,4 @@ function HomePage() {
       </div>
     </AppShell>
   );
-}
+} 
