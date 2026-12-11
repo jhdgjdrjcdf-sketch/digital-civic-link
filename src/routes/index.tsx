@@ -293,7 +293,7 @@ const priorityItems = [
 ].filter((item) => item !== null);
 
   return (
-  <AppShell wide>
+  <AppShell wide flush>
       <div className="home-glass" dir="rtl">
         <section className="home-hero">
           <img

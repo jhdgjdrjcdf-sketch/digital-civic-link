@@ -27,13 +27,17 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 function getSupabaseEnv() {
-  const url =
-    import.meta.env["VITE_SUPABASE_URL"] ??
-    (typeof process !== "undefined" ? process.env["SUPABASE_URL"] : undefined);
+  const firstConfiguredValue = (...values: (string | undefined)[]) =>
+    values.find((value) => typeof value === "string" && value.trim())?.trim();
 
-  const publishableKey =
-    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] ??
-    (typeof process !== "undefined" ? process.env["SUPABASE_PUBLISHABLE_KEY"] : undefined);
+  const url = firstConfiguredValue(
+    import.meta.env["VITE_SUPABASE_URL"],
+    typeof process !== "undefined" ? process.env["SUPABASE_URL"] : undefined,
+  );
+  const publishableKey = firstConfiguredValue(
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
+    typeof process !== "undefined" ? process.env["SUPABASE_PUBLISHABLE_KEY"] : undefined,
+  );
 
   return { url, publishableKey };
 }
@@ -45,7 +49,16 @@ function missingSupabaseMessage() {
     ...(!publishableKey ? ["SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_PUBLISHABLE_KEY"] : []),
   ];
 
-  return `Missing Supabase environment variable(s): ${missing.join(", ")}. Configure them in your .env file before using auth.`;
+  return `Missing Supabase environment variable(s): ${missing.join(", ")}. Configure them in your .env file or deployment environment before using Supabase features.`;
+}
+
+export function isSupabaseConfigured(): boolean {
+  const { url, publishableKey } = getSupabaseEnv();
+  return Boolean(url && publishableKey);
+}
+
+export function getSupabaseConfigurationError(): string | null {
+  return isSupabaseConfigured() ? null : missingSupabaseMessage();
 }
 
 function createSupabaseClient() {

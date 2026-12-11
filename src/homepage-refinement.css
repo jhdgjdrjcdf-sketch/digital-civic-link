@@ -571,7 +571,10 @@
   }
 
   .home-glass .home-hero-image {
-    object-position: 34% 17%;
+    inset: 0 0 auto;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-position: center top;
   }
 
   .home-glass .home-hero-overlay {

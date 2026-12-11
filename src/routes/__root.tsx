@@ -13,6 +13,10 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { useAuthSync } from "@/lib/auth";
+import {
+  getSupabaseConfigurationError,
+  isSupabaseConfigured,
+} from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
   return (
@@ -134,6 +138,16 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <AuthSync />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+      {!isSupabaseConfigured() ? (
+        <div
+          role="alert"
+          className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-center text-sm text-foreground"
+        >
+          <strong>Supabase is not configured.</strong> {getSupabaseConfigurationError()} The rest of
+          the site remains available, but features that require Supabase will be unavailable until
+          it is configured.
+        </div>
+      ) : null}
       <Outlet />
       <Toaster position="top-center" richColors />
     </QueryClientProvider>

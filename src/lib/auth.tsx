@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { Session } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 
 export type AppRole =
   | "super_admin"
@@ -31,6 +31,7 @@ export function useSession() {
   return useQuery({
     queryKey: ["session"],
     queryFn: async (): Promise<Session | null> => {
+      if (!isSupabaseConfigured()) return null;
       const { data } = await supabase.auth.getSession();
       return data.session ?? null;
     },
@@ -77,6 +78,8 @@ export function useAuthSync() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
 

@@ -19,10 +19,19 @@ export const Route = createFileRoute("/sitemap.xml")({
         const entries: SitemapEntry[] = sitemapStaticPaths(router).map((path) => ({ path }));
 
         const { createClient } = await import("@supabase/supabase-js");
-        const url = process.env["SUPABASE_URL"] ?? import.meta.env["VITE_SUPABASE_URL"];
+        const url =
+          process.env["SUPABASE_URL"]?.trim() ||
+          process.env["VITE_SUPABASE_URL"]?.trim() ||
+          import.meta.env["VITE_SUPABASE_URL"]?.trim();
         const key =
-          process.env["SUPABASE_PUBLISHABLE_KEY"] ?? import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
-        if (!url || !key) throw new Error("Public backend configuration is missing");
+          process.env["SUPABASE_PUBLISHABLE_KEY"]?.trim() ||
+          process.env["VITE_SUPABASE_PUBLISHABLE_KEY"]?.trim() ||
+          import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"]?.trim();
+        if (!url || !key) {
+          throw new Error(
+            "Missing Supabase environment variable(s): SUPABASE_URL / VITE_SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY / VITE_SUPABASE_PUBLISHABLE_KEY.",
+          );
+        }
         const supabase = createClient(url, key, {
           auth: { persistSession: false, autoRefreshToken: false },
           global: {
