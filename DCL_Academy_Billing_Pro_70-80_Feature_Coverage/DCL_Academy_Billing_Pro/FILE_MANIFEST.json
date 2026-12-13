@@ -1,0 +1,133 @@
+{
+  "package": "DCL_Academy_Billing_Pro",
+  "generated_date": "2026-12-13",
+  "note": "SHA-256 checksums for all package files except this manifest itself.",
+  "file_count": 25,
+  "files": [
+    {
+      "path": ".env.academy-billing.example",
+      "size_bytes": 1300,
+      "sha256": "93019dd40124ede11ac77b492a36ea247efef9074a23aa3c6d002fc61ddfe4e3"
+    },
+    {
+      "path": "FEATURE_MATRIX.md",
+      "size_bytes": 3645,
+      "sha256": "e6bd6a01425c3ad28ee8128b427f8a093f051b1de52432c2c927a595f702cfde"
+    },
+    {
+      "path": "PATCH_GUIDE_AR.md",
+      "size_bytes": 2838,
+      "sha256": "495f896595bff432d727cbea0513196691dfe88c2c22268488a34d1940a78dc7"
+    },
+    {
+      "path": "README_AR.md",
+      "size_bytes": 7563,
+      "sha256": "fe47e6b17adcaa3ed9ea57f9bb4b965b8aa899c4628a9628d8a5c49b494ab593"
+    },
+    {
+      "path": "SOURCE_AUDIT.md",
+      "size_bytes": 4906,
+      "sha256": "ed2c4019b60fbf05a8097ff480cfb3d17b73d86eddefb13663e6614bd55daa22"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "size_bytes": 883,
+      "sha256": "80eeb20a760771da6ac4a8fb0c1d98ed0909a5ad86510f779ff709d81d1c6c3d"
+    },
+    {
+      "path": "VALIDATION_REPORT.md",
+      "size_bytes": 2544,
+      "sha256": "bd21b28d1f90553802669f8bed63466d042d7dac48f46514c58d15ed4743d5af"
+    },
+    {
+      "path": "merge/PROVIDER_REGISTRY.md",
+      "size_bytes": 1011,
+      "sha256": "30d4400a906e0603cd228e0c7e1502397f8c374c56898605618ecf7b2171eb50"
+    },
+    {
+      "path": "merge/scripts/validate-integration.mjs",
+      "size_bytes": 2258,
+      "sha256": "53cda3b634532cdc9b0b15f652fe1b8f54794098166cac7530fc8d5d33a5a6ef"
+    },
+    {
+      "path": "merge/src/components/academy/AcademyBillingPanel.tsx",
+      "size_bytes": 11241,
+      "sha256": "9bd08e4f26adeadf00ac1411693511b2ad71ef87b378a2ff62c127e9c4b4207c"
+    },
+    {
+      "path": "merge/src/components/academy/AcademyCheckoutCard.tsx",
+      "size_bytes": 4352,
+      "sha256": "97106470b3c3f60014aa4cf739bbcd975d0f56d81e6a40768479dfdf657ab005"
+    },
+    {
+      "path": "merge/src/components/admin/AcademyBillingAdminPanel.tsx",
+      "size_bytes": 9596,
+      "sha256": "7e4ea779dcf58ddc5cea7b18ca6e95bd080bdc3a502e373d81a77943a3c176ad"
+    },
+    {
+      "path": "merge/src/lib/academy-billing.ts",
+      "size_bytes": 1980,
+      "sha256": "de43b19fde86019d45c4c9e3dc8275ca8059945e0809a4fba7545b5c8618d485"
+    },
+    {
+      "path": "merge/src/lib/academy-payment-providers.ts",
+      "size_bytes": 1708,
+      "sha256": "4d5885c69d150c21d67d5abdad2470decd56c4adfc8c73f5f8d86d62e0e42197"
+    },
+    {
+      "path": "merge/src/routes/academy.billing.tsx",
+      "size_bytes": 771,
+      "sha256": "46d3dbd33f21ea1c943158fd3c8eb155e7df1694fe60caa9b706f379c88fdc3a"
+    },
+    {
+      "path": "merge/supabase/functions/_shared/academy-billing.ts",
+      "size_bytes": 18379,
+      "sha256": "0c3156500afed6148b11c19937fd50e3c9f3a80f2a5829fed7646050b23e0491"
+    },
+    {
+      "path": "merge/supabase/functions/academy-billing-manage/index.ts",
+      "size_bytes": 3221,
+      "sha256": "aeaef6f270820c1d2502a5e0582e8cdea8f6a62dbe26ed4ee0a1d86bcd488c0e"
+    },
+    {
+      "path": "merge/supabase/functions/academy-payment-admin/index.ts",
+      "size_bytes": 5601,
+      "sha256": "659e6f760b44af28fb2d6d88e6a90cdada6df2056b9601abb87c703ac8450b8c"
+    },
+    {
+      "path": "merge/supabase/functions/academy-payment-create/index.ts",
+      "size_bytes": 4830,
+      "sha256": "55939a7d5087cbcddc2331239c7febecd9cf54050b2e1c49d66320153118b56a"
+    },
+    {
+      "path": "merge/supabase/functions/academy-payment-qi-webhook/index.ts",
+      "size_bytes": 2456,
+      "sha256": "52b1b37424197399aa1b79ea1339fa594156b3640aa5b267c0617193738240b6"
+    },
+    {
+      "path": "merge/supabase/functions/academy-payment-status/index.ts",
+      "size_bytes": 2020,
+      "sha256": "09714ea18eb496cd2b5f2136d806f1549bd26931e6dee72bb05031cb73c5c85f"
+    },
+    {
+      "path": "merge/supabase/functions/academy-payment-zaincash-webhook/index.ts",
+      "size_bytes": 2939,
+      "sha256": "bcc928f87e26d338ca4503a587c3c718d1f14bbbb9ccb190296aa4f64f7076c8"
+    },
+    {
+      "path": "merge/supabase/migrations/20261213000100_academy_billing_core.sql",
+      "size_bytes": 21478,
+      "sha256": "0259f1c3a3fddd58967f64c16826c6c36906ec4947f843a2dcdf896f512545f0"
+    },
+    {
+      "path": "merge/tests/billing-invariants.test.mjs",
+      "size_bytes": 2597,
+      "sha256": "e657f83164adaa47f4b1c9321f3db43706e77ffa54d38c44d63f99eac7de80be"
+    },
+    {
+      "path": "postman/academy-billing.postman_collection.json",
+      "size_bytes": 2823,
+      "sha256": "18fd5afe9ac756e11438715334b8ee62b86af3fba5cb22de2c82e872c0bf6ab2"
+    }
+  ]
+}
