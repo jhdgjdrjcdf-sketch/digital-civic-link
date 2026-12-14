@@ -1,0 +1,113 @@
+{
+  "info": {
+    "name": "DCL Academy Billing - Starter Collection",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "supabase_url",
+      "value": "https://YOUR_PROJECT_REF.supabase.co"
+    },
+    {
+      "key": "anon_key",
+      "value": "YOUR_SUPABASE_ANON_KEY"
+    },
+    {
+      "key": "access_token",
+      "value": "USER_ACCESS_TOKEN"
+    },
+    {
+      "key": "course_id",
+      "value": "COURSE_UUID"
+    },
+    {
+      "key": "order_id",
+      "value": "ORDER_UUID"
+    }
+  ],
+  "item": [
+    {
+      "name": "Create Qi Card course payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "apikey",
+            "value": "{{anon_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "dcl-test-attempt-001"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"provider\": \"qi_card\",\n  \"idempotency_key\": \"dcl-test-attempt-001\"\n}"
+        },
+        "url": "{{supabase_url}}/functions/v1/academy-payment-create"
+      }
+    },
+    {
+      "name": "Create ZainCash course payment",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "apikey",
+            "value": "{{anon_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "dcl-test-attempt-002"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"provider\": \"zaincash\",\n  \"idempotency_key\": \"dcl-test-attempt-002\"\n}"
+        },
+        "url": "{{supabase_url}}/functions/v1/academy-payment-create"
+      }
+    },
+    {
+      "name": "Refresh payment status",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "apikey",
+            "value": "{{anon_key}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order_id\": \"{{order_id}}\"\n}"
+        },
+        "url": "{{supabase_url}}/functions/v1/academy-payment-status"
+      }
+    }
+  ]
+}
