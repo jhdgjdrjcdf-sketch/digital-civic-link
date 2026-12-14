@@ -1,0 +1,228 @@
+"""`ClearToolResults` -- zero-cost in-place clearing of old tool results."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import KW_ONLY, dataclass, field
+
+from pydantic_ai.capabilities import AbstractCapability, CompactionRequest, CompactionResult
+from pydantic_ai.exceptions import UserError
+from pydantic_ai.messages import ModelMessage, ModelResponse, ToolReturnPart
+from pydantic_ai.tools import AgentDepsT, RunContext
+from pydantic_ai_harness._warn import positional_args_deprecated
+from pydantic_ai_harness.compaction._handler import (
+    TRIGGER_FIELDS,
+    handler_result,
+    latest_compaction,
+    reject_trigger_fields,
+    traced_compaction,
+    with_cleared_note,
+)
+from pydantic_ai_harness.compaction._shared import (
+    PartPosition,
+    ToolPair,
+    cleared_count,
+    estimate_token_count,
+    iter_tool_pairs,
+    rebuild_with_cleared,
+    user_turn_starts,
+)
+
+
+@reject_trigger_fields(*TRIGGER_FIELDS)
+@positional_args_deprecated(
+    'max_messages',
+    'max_tokens',
+    'keep_pairs',
+    'placeholder',
+    'exclude_tools',
+    'clear_tool_inputs',
+    'min_clear_tokens',
+    'tokenizer',
+)
+@dataclass
+class ClearToolResults(AbstractCapability[AgentDepsT]):
+    """Zero-cost in-place clearing of old tool results.
+
+    Replaces the content of the oldest tool *results* with a short placeholder while
+    keeping the most recent `keep_pairs` tool-call / tool-return pairs, or the results of the
+    last `keep_turns` user turns, intact.  Tool calls remain paired with their (now-blanked)
+    results, so the history stays valid. No LLM calls are made.
+
+    This is the cheap first tier of compaction -- tool results typically dominate
+    context, and the agent can re-run a tool if it needs the data again. It decides what to
+    clear, not when: add `CompactionThreshold` to compact as the conversation grows. A note
+    in a `CompactionPart` says how many results were cleared.
+
+    Cache tradeoff: clearing rewrites message content, which invalidates the provider's
+    prompt cache from the clear point onward (the next request pays a cache-write).  Use
+    `min_clear_tokens` to skip clearing that reclaims too little to be worth busting the
+    cache.
+
+    Example:
+        ```python
+        from pydantic_ai import Agent
+        from pydantic_ai.capabilities import CompactionThreshold
+        from pydantic_ai_harness.compaction import ClearToolResults
+
+        agent = Agent(
+            'openai:gpt-4o',
+            capabilities=[CompactionThreshold(tokens=100_000), ClearToolResults(keep_pairs=3)],
+        )
+        ```
+    """
+
+    strategy_id = 'clear_tool_results'
+
+    _: KW_ONLY
+    keep_pairs: int = 3
+    """Number of most-recent tool-call / tool-return pairs left untouched.
+
+    `keep_turns` replaces the pair count when set; setting both to a `keep_pairs` other than the
+    default raises a `UserError`."""
+
+    placeholder: str | Callable[[ToolReturnPart], str] = '[tool result cleared]'
+    """Replacement content for a cleared tool result, or a function that builds it from the result.
+
+    A function is called when the result is cleared, and its return value is stored as the result's
+    content; an already-cleared result is not passed to it again. With `min_clear_tokens`, it's called
+    before the reclaim is measured, so a clear that reclaims too little is dropped and the function
+    is called for the same results again on a later request. It must be deterministic:
+    the same result has to produce the same text on every run, or a history cleared again from its
+    original (a resumed or replayed run) is sent with different content and the provider's prompt
+    cache misses from that point on. A result whose `metadata` is something other than `None` or a
+    `dict` is not cleared with a function, because the mark that records the clear can't be stored.
+
+    A function can't be expressed in an agent spec, so a spec only accepts a string here."""
+
+    exclude_tools: frozenset[str] = frozenset()
+    """Tool names whose results are never cleared. Mutually exclusive with `tools`."""
+
+    clear_tool_inputs: bool = False
+    """When `True`, also blank the arguments of the cleared tool calls."""
+
+    min_clear_tokens: int | None = None
+    """Only clear if doing so reclaims at least this many estimated tokens.
+
+    Protects the prompt cache from being invalidated for a trivial gain. `None` always clears.
+    """
+
+    tokenizer: Callable[[str], int] | None = None
+    """Optional tokenizer for accurate token counting.
+
+    A callable that returns the token count for a given string.
+    When `None`, uses the built-in text estimate, which counts dense text such as non-ASCII
+    scripts, base64 and compact JSON higher than prose.
+    """
+
+    tools: Sequence[str] | None = field(default=None, kw_only=True)
+    """Tool names whose results are cleared; the results of other tools are kept. `None` clears every tool's.
+
+    When set, `keep_pairs` counts only the listed tools' pairs, so `tools=['retrieve'], keep_pairs=2`
+    keeps the newest two `retrieve` results whatever other tools ran in between. With several listed
+    tools, the window is shared across them. Mutually exclusive with `exclude_tools`."""
+
+    keep_turns: int | None = field(default=None, kw_only=True)
+    """Keep the tool results of the last `keep_turns` completed user turns, plus the current one.
+
+    A user turn starts at a request carrying the user's prompt, and runs until the next one. The
+    current turn, the one the model is answering, is never cleared, so `0` clears the results of
+    every earlier turn. Prompts added by harness capabilities, such as pinned messages and
+    compaction receipts, don't start a turn, and neither does user content sent with tool results,
+    such as a `ToolReturn`'s `content`. Replaces the `keep_pairs` count when set."""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.tools, str):
+            raise UserError(f'`tools` takes a sequence of tool names, not a string: use `tools=[{self.tools!r}]`.')
+        if self.tools is not None and self.exclude_tools:
+            raise UserError('Set at most one of `tools` or `exclude_tools`.')
+        # The field's own default, read off the class, so the two can't drift apart.
+        if self.keep_turns is not None and self.keep_pairs != ClearToolResults.keep_pairs:
+            raise UserError('Set at most one of `keep_pairs` or `keep_turns`.')
+        if self.keep_pairs < 0:
+            raise ValueError('keep_pairs must be non-negative.')
+        if self.keep_turns is not None and self.keep_turns < 0:
+            raise ValueError('`keep_turns` must be non-negative.')
+        if self.min_clear_tokens is not None and self.min_clear_tokens < 0:
+            raise ValueError('min_clear_tokens must be non-negative.')
+
+    async def compact_history(self, ctx: RunContext[AgentDepsT], request: CompactionRequest) -> CompactionResult | None:
+        """Blank old tool results in place, with a note saying how many were cleared. A `focus` is ignored.
+
+        Returns `None` when there's nothing to clear, or it would reclaim less than `min_clear_tokens`.
+        """
+        return await traced_compaction(
+            ctx,
+            strategy=self.strategy_id,
+            request=request,
+            compact=lambda: self._compact(request),
+            tokenizer=self.tokenizer,
+        )
+
+    async def _compact(self, request: CompactionRequest) -> CompactionResult | None:
+        messages = request.messages
+        latest = latest_compaction(messages)
+        if latest is not None and isinstance(messages[latest[0]], ModelResponse):
+            # Every model is sent the history from a request-side note on, so one after a provider's compaction would
+            # hide it.
+            return None
+        # What's before the latest compaction isn't sent, so there's nothing to reclaim there.
+        start = -1 if latest is None else latest[0]
+        older, kept = messages, list[ModelMessage]()
+        if self.keep_turns is None:
+            clearable = self._outside_kept_pairs(messages)
+        else:
+            # Only pairs whose call and return both come before the kept turns are cleared, and only
+            # those messages are rebuilt, so the kept turns go out unchanged.
+            boundary = self._kept_turns_start(messages, self.keep_turns)
+            older, kept = messages[:boundary], messages[boundary:]
+            clearable = iter_tool_pairs(older)
+
+        clear_return_positions, clear_input_positions = self._positions(clearable, start)
+        cleared = [*rebuild_with_cleared(older, clear_return_positions, clear_input_positions, self.placeholder), *kept]
+        count = cleared_count(messages, cleared)
+        if not count:
+            return None
+        if self.min_clear_tokens is not None:
+            reclaimed = estimate_token_count(messages, self.tokenizer) - estimate_token_count(cleared, self.tokenizer)
+            if reclaimed < self.min_clear_tokens:
+                return None
+        compacted, part = with_cleared_note(cleared, count)
+        return handler_result(self.strategy_id, request, compacted, part)
+
+    def _positions(self, pairs: list[ToolPair], start: int) -> tuple[set[PartPosition], set[PartPosition]]:
+        """Where the results, and with `clear_tool_inputs` the calls, of *pairs* to clear are: after *start*."""
+        returns: set[PartPosition] = set()
+        inputs: set[PartPosition] = set()
+        for pair in pairs:
+            if pair.call_position[0] <= start:
+                continue
+            if pair.tool_name in self.exclude_tools or (self.tools is not None and pair.tool_name not in self.tools):
+                continue
+            returns.add(pair.return_position)
+            if self.clear_tool_inputs:
+                inputs.add(pair.call_position)
+        return returns, inputs
+
+    def _outside_kept_pairs(self, messages: list[ModelMessage]) -> list[ToolPair]:
+        """The pairs older than the newest `keep_pairs`, matched in history order, each call before its return.
+
+        With `tools`, the window holds only the listed tools' pairs, so other tools' calls can't push a
+        listed result out of it.
+        """
+        pairs = iter_tool_pairs(messages)
+        if self.tools is not None:
+            pairs = [pair for pair in pairs if pair.tool_name in self.tools]
+        return pairs[: max(0, len(pairs) - self.keep_pairs)]
+
+    @staticmethod
+    def _kept_turns_start(messages: list[ModelMessage], keep_turns: int) -> int:
+        """Index of the first message in the last `keep_turns` completed user turns and the current one.
+
+        A history without a user turn is all current turn, so nothing in it is cleared. See
+        `user_turn_starts` for which requests start a turn.
+        """
+        starts = user_turn_starts(messages)
+        if len(starts) <= keep_turns:
+            return 0
+        return starts[-(keep_turns + 1)]
