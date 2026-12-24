@@ -1,0 +1,16 @@
+diff --git a/src/routes/academy.$courseId.tsx b/src/routes/academy.$courseId.tsx
+--- a/src/routes/academy.$courseId.tsx
++++ b/src/routes/academy.$courseId.tsx
+@@ -39,5 +39,12 @@ function CourseDetailPage() {
+       >
+         <ChevronLeft className="size-4" /> Back to all courses
+       </Link>
++
++      <div className="mb-4">
++        <Link to="/academy/virtual/new/$courseId" params={{ courseId }}
++          className="inline-flex min-h-10 items-center rounded-lg border px-4 py-2 text-sm font-semibold">
++          Create virtual classroom
++        </Link>
++      </div>
+
+       {query.isPending ? (
